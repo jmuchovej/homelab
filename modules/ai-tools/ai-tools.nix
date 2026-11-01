@@ -98,7 +98,7 @@ in
       programs.codex.skills = skills;
       programs.opencode.skills = skills;
 
-      home.packages = [ pkgs.llm-agents.openspec ];
+      home.packages = with pkgs.llm-agents; [ openspec openspecui ];
     };
   };
 }
