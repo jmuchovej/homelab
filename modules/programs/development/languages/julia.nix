@@ -1,7 +1,12 @@
-{ __findFile, ... }:
-{
+{ __findFile, den, ... }: {
   rbn.programs._.development._.languages._.julia = {
-    includes = [ <rbn/programs/development/data/toml> ];
+    includes = [
+      <rbn/programs/development/data/toml>
+      (den.provides.insecure [
+        "julia-bin-1.10.12"
+        "julia-bin-1.11.9"
+      ])
+    ];
 
     hm =
       { lib, pkgs, ... }:
@@ -28,7 +33,8 @@
         };
 
         julia-lsp = lib.rbn.mk-lsp {
-          pkg = pkgs.julia-bin.withPackages [
+          # TODO(jmuchovej): SymbolServer 8.0.1 currently fails on Julia 1.13 (@2026-11-21)
+          pkg = pkgs.julia_112-bin.withPackages [
             "LanguageServer"
             "SymbolServer"
           ];
