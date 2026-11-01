@@ -1,4 +1,9 @@
-{ __findFile, inputs, ... }:
+{
+  __findFile,
+  inputs,
+  lib,
+  ...
+}:
 {
   rbn.programs._.editors = {
     _.zed = {
@@ -8,36 +13,88 @@
       ];
     };
 
-    _.zed-editor = {
-      dock.key = "Zed";
-      dock.source = "hm";
+    _.zed-editor =
+      let
+        ui_font_family = "Brandon Text";
+        buffer_font_family = "Monaspace Neon NF";
+        terminal_font_family = "Monaspace Krypton NF";
 
-      # `inputs` is a flake-parts arg, not a home-manager module arg — closing over
-      # it from the file scope is the only way in (see `ai-tools/claude.nix`).
-      hm =
-        { lib, pkgs, ... }:
-        let
-          inherit (inputs) import-tree;
-          inherit (lib) unique concatMap;
+        # https://github.com/microsoft/vscode/issues/84018#issuecomment-550176878
+        # ! Retrieved from: https://monaspace.githubnext.com/#code-ligatures
+        monaspace-liguage-map = {
+          calt = true;
+          ss01 = true;
+          ss02 = true;
+          ss03 = true;
+          ss04 = true;
+          ss05 = true;
+          ss06 = true;
+          ss07 = true;
+          ss08 = true;
+          ss09 = true;
+          liga = true;
+        };
+        font-ligature-map = {
+          "Monaspace" = monaspace-liguage-map;
+          "Monaspace Neon NF" = monaspace-liguage-map;
+          "Monaspace Krypton NF" = monaspace-liguage-map;
+          "MonaSpice" = monaspace-liguage-map;
+          "MonaSpiceNe Nerd Font" = monaspace-liguage-map;
+          # ! Painfully determined via: https://www.monolisa.dev/playground
+          "MonaLisaNerdFont" = {
+            ss04 = true;
+            zero = true;
+            ss11 = true;
+            ss13 = true;
+            ss15 = true;
+            ss16 = true;
+            ss17 = true;
+          };
+          "JetBrainsMonoNerdFont" = { };
+          "FireCodeNerdFont" = { };
+          "Brandon Text" = { };
+        };
 
-          # One walk over the whole `_zed` tree instead of two `import-dir` calls.
-          #
-          # `initFilter` is required, not cosmetic: import-tree's default filter is
-          # `andNot (hasInfix "/_") (hasSuffix ".nix")`, so every path under a
-          # `_`-prefixed directory is excluded and `leaves ./_zed` would return an
-          # empty list. Overriding it replaces that filter wholesale.
-          #
-          # One arg set covers the tree because every part takes `...`: the files
-          # at the root want `{ lib, ... }`, the ones under `languages-lsps/` want
-          # `{ pkgs, ... }`, and both tolerate the other.
-          parts = import-tree (i: i.map (p: import p { inherit lib pkgs; })) (i: i.leaves ./_zed);
+        # the only settings Nix owns: everything else is in ./zed-settings.json.
+        font-settings = {
+          inherit ui_font_family buffer_font_family;
+          ui_font_size = 16;
+          ui_font_weight = 500;
+          ui_font_features = font-ligature-map.${ui_font_family};
+          ui_font_fallbacks = [ ];
 
-          settings = map (p: p.settings or { }) parts;
-          packages = unique (concatMap (p: p.packages or [ ]) parts);
-          extensions = unique (concatMap (p: p.extensions or [ ]) parts);
-          keybinds = unique (concatMap (p: p.keybinds or [ ]) parts);
-        in
-        {
+          buffer_font_size = 14;
+          buffer_font_weight = 500;
+          buffer_font_features = font-ligature-map.${buffer_font_family};
+          buffer_font_fallbacks = [ ];
+
+          agent_ui_font_family = ui_font_family;
+          agent_ui_font_size = 15;
+          agent_buffer_font_family = "Monaspace Krypton NF";
+          agent_buffer_font_size = 12;
+
+          git_commit_buffer_font_size = 14;
+
+          terminal.font_family = terminal_font_family;
+          terminal.font_fallbacks = [
+            "Monaspace Neon NF"
+            "JetBrainsMono Nerd Font"
+            "Monaspace Argon NF"
+            "FiraCode Nerd Font"
+            "ZedMono Nerd Font"
+          ];
+          terminal.font_features = font-ligature-map.${terminal_font_family};
+          terminal.font_size = 14;
+          terminal.font_weight = 400;
+        };
+      in
+      {
+        dock.key = "Zed";
+        dock.source = "hm";
+
+        # `inputs` is a flake-parts arg, not a home-manager module arg — closing over
+        # it from the file scope is the only way in (see `ai-tools/claude.nix`).
+        hm = { lib, pkgs, ... }: {
           home.shellAliases.zed = "zeditor";
 
           programs.zed-editor = {
@@ -51,21 +108,24 @@
             # Per-language servers, extensions and settings live in
             # `programs/development/{data,languages}`; only editor-generic
             # extensions stay here.
-            extraPackages = packages;
-            extensions = extensions ++ [
+            extensions = [
               "env"
               "comment"
               "pkl"
             ];
             mutableUserSettings = true;
-            userSettings = lib.mkMerge (settings ++ [ { prettier.allowed = false; } ]);
+            userSettings = lib.mkMerge [
+              (lib.importJSON ./zed-settings.json)
+              font-settings
+            ];
             mutableUserKeymaps = true;
-            userKeymaps = keybinds;
+            userKeymaps = lib.importJSON ./zed-keybinds.json;
             mutableUserTasks = true;
+            userTasks = lib.importJSON ./zed-tasks.json;
             mutableUserDebug = true;
           };
         };
-    };
+      };
 
     _.zed-delta = {
       dock.key = "Delta";

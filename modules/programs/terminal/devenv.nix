@@ -44,6 +44,11 @@
         };
       };
 
+      programs.zed-editor.userSettings = {
+        load_direnv = "shell_hook";
+        terminal.detect_venv = "off";
+      };
+
       programs.devenv = {
         enable = true;
         package = devenv-pkg;

@@ -59,6 +59,26 @@
           ]
         }
       }
+    },
+    "json-language-server": {
+      "settings": {
+        "json": {
+          "schemas": [
+            {
+              "fileMatch": ["modules/programs/editors/zed-settings.json"],
+              "url": "zed://schemas/settings"
+            },
+            {
+              "fileMatch": ["modules/programs/editors/zed-keybinds.json"],
+              "url": "zed://schemas/keymap"
+            },
+            {
+              "fileMatch": ["modules/programs/editors/zed-tasks.json"],
+              "url": "zed://schemas/tasks"
+            }
+          ]
+        }
+      }
     }
   }
 }
