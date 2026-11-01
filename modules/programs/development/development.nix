@@ -11,7 +11,12 @@
       <rbn/programs/terminal/treefmt>
     ];
 
-    hm = { pkgs, ... }: {
+    hm = { config, pkgs, ... }: {
+      home.sessionVariables = {
+        SRC_TREE = "${config.home.homeDirectory}/Documents/src";
+        DEV_TREE = "${config.home.homeDirectory}/Documents/dev";
+      };
+
       home.packages = with pkgs; [
         tokei
         onefetch
