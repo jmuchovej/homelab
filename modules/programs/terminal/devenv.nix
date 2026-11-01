@@ -34,11 +34,12 @@
         settings = {
           defaults = {
             provider = "1password";
-            profile = "development";
+            profile = "default";
             providers = {
               "1password" = "onepassword://";
               sops = "sops://";
               dotenv = "dotenv://";
+              keyring = "keyring://";
             };
           };
         };
