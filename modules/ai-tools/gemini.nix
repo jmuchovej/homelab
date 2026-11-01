@@ -10,6 +10,7 @@
     _.cli = {
       includes = [
         <rbn/programs/ai-tools/skills>
+        <rbn/programs/ai-tools/codegraph>
         (den.batteries.unfree [ "antigravity-cli" ])
       ];
 
@@ -60,6 +61,10 @@
     _.desktop = {
       dock.key = "Gemini";
       dock.source = "brew";
+
+      includes = [
+        <rbn/programs/ai-tools/codegraph>
+      ];
 
       macos.homebrew.casks = [ "google-gemini" ];
     };

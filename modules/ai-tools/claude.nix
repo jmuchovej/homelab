@@ -10,12 +10,14 @@
     includes = [
       <rbn/programs/ai-tools/claude/cli>
       (rbn-policies.when-desktop "claude" <rbn/programs/ai-tools/claude/desktop>)
+      <rbn/programs/ai-tools/codegraph>
     ];
 
     _.cli = {
       includes = [
         (den.batteries.unfree [ "claude-code" ])
         <rbn/programs/ai-tools/skills>
+        <rbn/programs/ai-tools/codegraph>
       ];
 
       hm-linux = { pkgs, ... }: {

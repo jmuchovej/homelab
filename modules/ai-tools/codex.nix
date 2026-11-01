@@ -12,6 +12,7 @@
     _.cli = {
       includes = [
         <rbn/programs/ai-tools/skills>
+        <rbn/programs/ai-tools/codegraph>
       ];
 
       hm = { pkgs, ... }: {
@@ -29,6 +30,7 @@
 
       includes = [
         <rbn/programs/ai-tools/skills>
+        <rbn/programs/ai-tools/codegraph>
       ];
 
       hm = { pkgs, ... }: {
