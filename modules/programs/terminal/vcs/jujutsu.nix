@@ -54,7 +54,7 @@
           ${dump-forge forge.host dir},
         '';
 
-        jj-clone-src = builtins.readFile ./jj-clone-forge.nu;
+        jj-clone-src = builtins.readFile ./jj-clone.nu;
         jj-clone-script = lib.replaceString "const FORGES = {} # @@forge-dirs@@" ''
           const FORGES = {
             ${lib.trim (lib.concatStrings (mapAttrsToList dump-forges user.forges))}
@@ -156,8 +156,9 @@
               "branch_set()" = "connected(branch_heads() | branch_fork_point())";
               "branch_log()" = "ancestors(branch_set(), 2)";
 
+              "private()" = ''description(glob:"private:*") | description(glob:"wip:*")'';
               "closest_pushable(to)" =
-                ''heads(::to & mutable() & ~description(exact:"") & (~empty() | merges()))'';
+                ''heads(::to & mutable() & ~description(exact:"") & (~empty() | merges()) & ~descendants(private()))'';
             };
             template-aliases = {
               "format_timestamp(timestamp)" = "timestamp.ago()";

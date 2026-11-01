@@ -1,5 +1,5 @@
 {
-  rbn.programs._.terminal._.topgrade.hm = _: {
+  rbn.programs._.terminal._.topgrade.hm = { config, ... }: {
     programs.topgrade = {
       enable = true;
 
@@ -13,6 +13,9 @@
             "git_repos"
           ];
           no_self_update = true;
+          last = [ "system" ];
+          show_skipped = true;
+          run_in_tmux = true;
         };
         linux = {
           nix_arguments = "--flake";
@@ -24,9 +27,10 @@
         };
         git = {
           repos = [
-            "~/Documents/src/**/"
-            "~/.config/dotfiles/"
+            "${config.home.sessionVariables.SRC_TREE}/**/"
           ];
+          pull_predefined = false;
+          fallback_to_fetch_default = true;
         };
       };
     };

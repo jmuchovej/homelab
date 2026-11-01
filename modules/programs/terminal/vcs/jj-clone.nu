@@ -41,7 +41,7 @@ def main [
     print -e "         owner. Clone the upstream URL, then repoint `origin` at the fork."
   }
 
-  let dest = ([$nu.home-dir Documents src $dir $owner_repo] | path join)
+  let dest = ([$env.SRC_TREE $dir $owner_repo] | path join)
 
   if ($dest | path exists) {
     print $"present: ($dest)"
