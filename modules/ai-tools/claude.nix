@@ -19,9 +19,9 @@
       ];
 
       hm-linux = { pkgs, ... }: {
-        home.packages = [
-          pkgs.bubblewrap
-          pkgs.socat
+        home.packages = with pkgs; [
+          bubblewrap
+          socat
         ];
       };
 
@@ -83,6 +83,13 @@
                 "Bash(jj squash *)"
                 "Bash(jj split *)"
                 "Bash(jj new *)"
+                "Bash(direnv exec . jj commit *)"
+                "Bash(direnv exec . jj ci *)"
+                "Bash(direnv exec . jj describe *)"
+                "Bash(direnv exec . jj desc *)"
+                "Bash(direnv exec . jj squash *)"
+                "Bash(direnv exec . jj split *)"
+                "Bash(direnv exec . jj new *)"
               ];
               timeout = 5;
             };
@@ -173,13 +180,8 @@
           );
         in
         {
-          home.sessionVariables = {
-            HAPPY_CLAUDE_PATH = lib.getExe config.programs.claude-code.package;
-          };
-
           programs.claude-code = {
             enable = true;
-            enableMcpIntegration = true;
             package = pkgs.llm-agents.claude-code;
             configDir = "${config.xdg.configHome}/claude";
 
@@ -230,29 +232,27 @@
                       (mk-env-mask "GITHUB_TOKEN")
                     ];
                   };
-                network = {
-                  allowedDomains = [
-                    "raw.githubusercontent.com"
-                    "github.com"
-                    "openbao.org"
-                    "mynixos.com"
-                    "registry.terraform.io"
-                    "devenv.sh"
-                    "flake.parts"
-                    "docs.goauthentik.io"
-                    "integrations.goauthentik.io"
-                    "tailscale.com"
-                    "nixos.org"
-                    "noogle.dev"
-                    "nix.dev"
-                    "api.github.com"
-                    "kdl.dev"
-                    "den.denful.dev"
-                    "import-tree.denful.dev"
-                    "search.nixos.org"
-                    "waypoints.so"
-                  ];
-                };
+                network.allowedDomains = [
+                  "raw.githubusercontent.com"
+                  "github.com"
+                  "openbao.org"
+                  "mynixos.com"
+                  "registry.terraform.io"
+                  "devenv.sh"
+                  "flake.parts"
+                  "docs.goauthentik.io"
+                  "integrations.goauthentik.io"
+                  "tailscale.com"
+                  "nixos.org"
+                  "noogle.dev"
+                  "nix.dev"
+                  "api.github.com"
+                  "kdl.dev"
+                  "den.denful.dev"
+                  "import-tree.denful.dev"
+                  "search.nixos.org"
+                  "waypoints.so"
+                ];
               };
             };
 

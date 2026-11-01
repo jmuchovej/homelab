@@ -13,41 +13,48 @@
         (den.batteries.unfree [ "antigravity-cli" ])
       ];
 
-      hm = { lib, pkgs, ... }: {
-        # Gemini CLI loads ~/.gemini/.env into its process environment, so the
-        # shell tool's subprocesses inherit it. Same intent as Claude's env.
-        home.file.".gemini/.env".text = ''
-          NO_COLOR=1
-        '';
+      hm =
+        {
+          config,
+          lib,
+          pkgs,
+          ...
+        }:
+        {
+          # Gemini CLI loads ~/.gemini/.env into its process environment, so the
+          # shell tool's subprocesses inherit it. Same intent as Claude's env.
+          home.file.".gemini/.env".text = ''
+            NO_COLOR=1
+          '';
 
-        programs.antigravity-cli = {
-          enable = true;
-          package = pkgs.llm-agents.antigravity-cli;
+          programs.antigravity-cli = {
+            enable = true;
+            package = pkgs.llm-agents.antigravity-cli;
 
-          settings = {
-            ui.theme = "Default";
+            settings = {
+              ui.theme = "Default";
 
-            general = {
-              vimMode = true;
-              preferredEditor = "nvim";
-              previewFeatures = true;
+              general = {
+                vimMode = true;
+                preferredEditor = "nvim";
+                previewFeatures = true;
+              };
+              tools.autoAccept = false;
+              security.auth.selectedType = "gemini-api-key";
             };
-            tools.autoAccept = false;
-            security.auth.selectedType = "gemini-api-key";
+
+            defaultModel = "auto";
+            # Global system prompt shared by every agent; Claude uses the same file.
+            context = {
+              GEMINI = ./_system-prompt.md;
+            };
           };
 
-          defaultModel = "auto";
-          # Global system prompt shared by every agent; Claude uses the same file.
-          context = {
-            GEMINI = ./_system-prompt.md;
-          };
+          # Skills are linked by `ai-tools/skills/gemini` (see ai-tools.nix).
+          # Nothing else may be declared under `.gemini/antigravity-cli/skills`:
+          # recent home-manager renders `programs.antigravity-cli.commands` as
+          # skills inside it, which is why no commands are defined here.
         };
-
-        # Skills are linked by `ai-tools/skills/gemini` (see ai-tools.nix).
-        # Nothing else may be declared under `.gemini/antigravity-cli/skills`:
-        # recent home-manager renders `programs.antigravity-cli.commands` as
-        # skills inside it, which is why no commands are defined here.
-      };
     };
 
     _.desktop = {

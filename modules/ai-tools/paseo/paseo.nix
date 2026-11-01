@@ -17,6 +17,8 @@ let
   jj-wrappers = [
     ""
     "direnv exec . "
+    "devenv shell --"
+    "devenv shell -q --"
   ];
   jj-denied-prefixes = lib.concatMap (
     wrap:
@@ -39,7 +41,9 @@ in
     };
 
     # Every harness paseo runs denies the shell spellings, in its own syntax.
-    hm = _: {
+    hm = { pkgs, ... }: {
+      home.packages = [ pkgs.llm-agents.paseo ];
+
       programs.claude-code.settings.permissions.deny = lib.concatMap (prefix: [
         "Bash(${prefix})"
         "Bash(${prefix} *)"

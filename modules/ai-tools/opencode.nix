@@ -15,9 +15,10 @@
         <rbn/programs/ai-tools/skills>
       ];
 
-      hm = { lib, pkgs, ... }: {
+      hm = { pkgs, ... }: {
         programs.opencode = {
           enable = true;
+          package = pkgs.llm-agents.opencode;
           context = ./_system-prompt.md;
           tui = {
             theme = "system";

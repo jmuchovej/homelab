@@ -80,10 +80,13 @@ in
     hm = _: {
       programs.mcp.enable = true;
 
-      programs.claude-code.enableMcpIntegration = true;
+      # keep-sorted start
       programs.antigravity-cli.enableMcpIntegration = true;
-      programs.opencode.enableMcpIntegration = true;
+      programs.claude-code.enableMcpIntegration = true;
       programs.codex.enableMcpIntegration = true;
+      programs.github-copilot-cli.enableMcpIntegration = true;
+      programs.opencode.enableMcpIntegration = true;
+      # keep-sorted end
     };
   };
 
@@ -93,12 +96,18 @@ in
         name: path: lib.nameValuePair "${skills-tree}/${name}" { source = path; }
       ) skills;
 
-      programs.claude-code.skills = skills;
+      # keep-sorted start
       programs.antigravity-cli.skills = skills;
+      programs.claude-code.skills = skills;
       programs.codex.skills = skills;
+      programs.github-copilot-cli.skills = skills;
       programs.opencode.skills = skills;
+      # keep-sorted end
 
-      home.packages = with pkgs.llm-agents; [ openspec openspecui ];
+      home.packages = with pkgs.llm-agents; [
+        openspec
+        openspecui
+      ];
     };
   };
 }
