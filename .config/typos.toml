@@ -27,6 +27,7 @@
     "hubitat/apps/",
     "hubitat/drivers/*.groovy",
     "hubitat/libraries/",
+    "bootstrap/*/schemas/",
   ]
 
 [default]

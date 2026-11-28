@@ -32,8 +32,6 @@ excludes                = [
   includes = [ "*.nix" ]
   priority = 3
 
-# Formatters sharing a file type get distinct priorities: equal priorities run
-# concurrently on the same file and treefmt then reports "file has changed".
 [formatter.keep-sorted]
   command  = "keep-sorted"
   includes = [ "*" ]
@@ -63,7 +61,7 @@ excludes                = [
 
 [formatter.oxfmt]
   command  = "oxfmt"
-  options  = [ "-c", ".config/oxfmtrc.jsonc" ]
+  options  = [ "-c", ".config/oxfmt.config.ts" ]
   excludes = [ "*.mdc" ]
   includes = [
     "*.{css,scss}",
@@ -120,9 +118,9 @@ excludes                = [
   options  = [ "fmt" ]
   includes = [ "*.tf", "*.tofu" ]
 
-[formatter.shfmt]
-  command  = "shfmt"
-  includes = [ "*.sh" ]
+  # [formatter.shfmt]
+  #   command  = "shfmt"
+  #   includes = [ "*.sh" ]
 
 [formatter.groovy]
   command  = "npm-groovy-lint"
