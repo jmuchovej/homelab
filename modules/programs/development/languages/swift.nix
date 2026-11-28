@@ -13,7 +13,10 @@
         };
       in
       {
-        home.packages = [ pkgs.swift ];
+        home.packages = with pkgs; [
+          swift
+          swiftpm
+        ];
 
         programs.vscode = {
           profiles.default.extensions = with pkgs.open-vsx; [

@@ -5,12 +5,8 @@
       <rbn/programs/development/languages/kotlin>
     ];
 
-    hm-linux = { pkgs, ... }: {
+    hm = { pkgs, ... }: {
       home.packages = [ pkgs.android-studio ];
-    };
-
-    macos = {
-      homebrew.casks = [ "android-studio" ];
     };
   };
 }
