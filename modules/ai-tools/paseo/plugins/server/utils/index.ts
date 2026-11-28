@@ -2,7 +2,7 @@ import type { AgentToolContext } from "@getpaseo/plugin/server";
 import type { AgentPermissionRequest } from "@getpaseo/protocol/agent-types";
 import { kebabCase, splitByCase } from "scule";
 
-import { type Change, } from "./jj";
+import { type Change } from "./jj";
 
 export { type Change, createJJClient, JJClient, type JJClientOptions } from "./jj";
 export { workspacePath, WORKTREES_ROOT } from "./paths";

@@ -184,9 +184,14 @@ export class JJClient {
     // next such move. Returns whether HEAD ended up attached.
     align: async (): Promise<boolean> => {
       const name = await this.workspace.name();
-      // mimic jj-hooks' `bookmark-advance-to`: the newest described, non-empty,
-      // mutable ancestor of `@`, i.e. the commit a workspace bookmark should be on.
-      const pushable = `heads(::@ & mutable() & ~description(exact:"") & (~empty() | merges()))`;
+      // The plugin owns this bookmark and keeps it at or below `@-`; one left on
+      // `@` (workspaces created before that rule) is pulled back.
+      if (await this.log.resolve(`bookmarks(exact:"${name}") & @`)) {
+        await this.bookmark.retreat(name, "@-");
+      }
+      // jj-hooks' `bookmark-advance-to`, bounded at `@-` rather than `@` so the
+      // branch can keep naming the commit git's HEAD is on.
+      const pushable = `heads(::@- & mutable() & ~description(exact:"") & (~empty() | merges()))`;
       await this.bookmark.advance(name, pushable);
       const parent = await this.read`log --no-graph -r @- -T commit_id`.catch(() => null);
       const branch = await this.git.revParse(`refs/heads/${name}`);
@@ -229,6 +234,11 @@ export class JJClient {
     advance: async (name: string, to: string): Promise<boolean> => {
       return (await this.try`bookmark move ${name} --to ${to}`) !== null;
     },
+
+    // Backwards-only counterpart of `advance`; false when the bookmark is missing.
+    retreat: async (name: string, to: string): Promise<boolean> => {
+      return (await this.try`bookmark move ${name} --to ${to} --allow-backwards`) !== null;
+    },
   });
 
   // The colocated git side, for the few things jj does not manage.
@@ -239,7 +249,7 @@ export class JJClient {
     },
 
     attach: async (branch: string): Promise<void> => {
-      this.execGit(["symbolic-ref", "HEAD", `refs/heads/${branch}`]).catch(() => null);
+      await this.execGit(["symbolic-ref", "HEAD", `refs/heads/${branch}`]).catch(() => null);
     },
   };
 

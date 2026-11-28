@@ -95,10 +95,12 @@ export async function createWorkspace(
     await ensureDir(dirname(worktree.cwd));
     await repo.workspace.add({ name, path: worktree.cwd, revision });
 
-    // On `@` so the first `jj commit` lands on it; jj-hooks advances it from there.
-    if (!(await worktree.bookmark.create(name, "@"))) {
+    // On the base, not `@`, so git's HEAD can name it before the first commit;
+    // `align` advances it as commits land.
+    if (!(await worktree.bookmark.create(name, "@-"))) {
       log.info(`bookmark ${name} already exists; not created`);
     }
+    await worktree.workspace.align();
     log.info(`created ${worktree.cwd} from ${revision ?? "@-"}`);
   }
 

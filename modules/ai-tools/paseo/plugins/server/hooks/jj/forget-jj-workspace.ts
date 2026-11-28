@@ -25,9 +25,12 @@ export async function forgetWorkspace(
     return;
   }
 
-  // A bookmark that never left the base, or sits on an empty change, is a leftover.
+  // A leftover: on an empty change, or on a commit trunk or another bookmark
+  // already reaches, so deleting it loses no commit.
   const name = await repo.workspace.name();
-  const unused = await repo.log.resolve(`bookmarks(exact:"${name}") & (trunk() | empty())`);
+  const unused = await repo.log.resolve(
+    `bookmarks(exact:"${name}") & (empty() | ::trunk() | ::bookmarks(~exact:"${name}"))`,
+  );
   if (unused) {
     await repo.bookmark.delete(name);
     log.info(`deleted unused bookmark ${name}`);
