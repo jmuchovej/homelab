@@ -6,6 +6,8 @@
       nix-direnv.enable = true;
     };
 
+    rbn.ai-tools.env.DIRENV_LOG_FORMAT = "";
+
     programs.git.ignores = [
       ".direnv/"
       ".envrc.local"

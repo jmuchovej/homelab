@@ -14,27 +14,36 @@
         (den.batteries.unfree [ "antigravity-cli" ])
       ];
 
-      hm = { config, pkgs, ... }: {
-        xdg.configFile."copilot/.env".text = ''
-          NO_COLOR=1
-        '';
+      hm =
+        {
+          config,
+          lib,
+          pkgs,
+          ...
+        }:
+        {
+          xdg.configFile."copilot/.env".text = lib.concatLines (
+            lib.mapAttrsToList (name: value: "${name}=${builtins.toJSON value}") (
+              { NO_COLOR = "1"; } // config.rbn.ai-tools.env
+            )
+          );
 
-        programs.github-copilot-cli = {
-          enable = true;
-          package = pkgs.llm-agents.copilot-cli;
-          configDir = "${config.xdg.configHome}/copilot";
-          context = ./_system-prompt.md;
-          settings = {
-            autoUpdate = false;
-            includeCoAuthoredBy = false;
-            respectGitignore = true;
-            autoTier = "balance";
-            defaultMode = "interaction";
-            editorMode = "vim";
-            showTipsOnStartup = false;
+          programs.github-copilot-cli = {
+            enable = true;
+            package = pkgs.llm-agents.copilot-cli;
+            configDir = "${config.xdg.configHome}/copilot";
+            context = ./_system-prompt.md;
+            settings = {
+              autoUpdate = false;
+              includeCoAuthoredBy = false;
+              respectGitignore = true;
+              autoTier = "balance";
+              defaultMode = "interaction";
+              editorMode = "vim";
+              showTipsOnStartup = false;
+            };
           };
         };
-      };
     };
 
     _.desktop = {
