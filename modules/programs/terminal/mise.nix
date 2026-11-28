@@ -11,17 +11,17 @@
       mutableSettings = true;
     };
 
-    mcp-servers.settings.servers = {
-      mise = {
-        command = lib.getExe config.programs.mise.package;
-        args = [
-          "--cd"
-          ""
-          "mcp"
-        ];
-        env = {
-          MISE_EXPERIMENTAL = "1";
-        };
+    rbn.mcp-servers.conditional-servers.mise = {
+      probe = ''
+        ^${lib.getExe config.programs.mise.package} config ls --json
+        | from json
+        | get path
+        | any {|p| not (($p | str starts-with "${config.xdg.configHome}/mise/") or ($p | str starts-with "/etc/mise/")) }
+      '';
+      command = lib.getExe config.programs.mise.package;
+      args = [ "mcp" ];
+      env = {
+        MISE_EXPERIMENTAL = "1";
       };
     };
   };

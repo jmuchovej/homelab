@@ -7,11 +7,10 @@
     ];
 
     hm = { lib, ... }: {
-      mcp-servers.settings.servers = {
-        tauri = {
-          command = "pnpx";
-          args = lib.rbn.argv "-y @hypothesi/tauri-mcp-server";
-        };
+      rbn.mcp-servers.conditional-servers.tauri = {
+        markers = [ "src-tauri/Tauri.toml" ];
+        command = "pnpx";
+        args = lib.rbn.argv "--silent @hypothesi/tauri-mcp-server";
       };
     };
   };

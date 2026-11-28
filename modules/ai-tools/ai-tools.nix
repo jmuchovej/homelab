@@ -60,6 +60,67 @@ in
     hm = {
       imports = [ inputs.mcp-servers.homeManagerModules.default ];
     };
+
+    # Native `homeManager`: the forwarded `hm` class cannot carry `options`.
+    homeManager =
+      {
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
+      let
+        inherit (lib) mkOption types;
+        conditional-mcp = pkgs.writers.writeNuBin "conditional-mcp" {
+          check = pkgs.writeShellScript "nu-check" ''
+            ${lib.getExe pkgs.nushell} --no-config-file --commands "if not (nu-check --debug '$1') { exit 1 }"
+          '';
+        } (builtins.readFile ./conditional-mcp.nu);
+      in
+      {
+        options.rbn.mcp-servers.conditional-servers = mkOption {
+          default = { };
+          description = "stdio MCP servers started only in trees where a marker exists in the cwd or an ancestor, or `probe` holds.";
+          type = types.attrsOf (
+            types.submodule {
+              options = {
+                markers = mkOption {
+                  type = types.listOf types.str;
+                  default = [ ];
+                };
+                probe = mkOption {
+                  type = types.nullOr types.str;
+                  default = null;
+                  description = "nushell expression run in the cwd; the server starts when it evaluates to `true`.";
+                };
+                command = mkOption { type = types.str; };
+                args = mkOption {
+                  type = types.listOf types.str;
+                  default = [ ];
+                };
+                env = mkOption {
+                  type = types.attrsOf types.str;
+                  default = { };
+                };
+              };
+            }
+          );
+        };
+
+        config.mcp-servers.settings.servers = lib.mapAttrs (
+          _: server:
+          {
+            type = "stdio";
+            command = lib.getExe conditional-mcp;
+            args = [
+              (builtins.toJSON { inherit (server) markers probe; })
+              server.command
+            ]
+            ++ server.args;
+          }
+          // lib.optionalAttrs (server.env != { }) { inherit (server) env; }
+        ) config.rbn.mcp-servers.conditional-servers;
+      };
   };
 
   rbn.programs._.ai-tools = {

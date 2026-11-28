@@ -61,12 +61,10 @@
           tui.statusline.enabled = true;
         };
       };
-      mcp-servers.settings.servers = {
-        devenv = {
-          type = "stdio";
-          command = lib.getExe config.programs.devenv.package;
-          args = [ "mcp" ];
-        };
+      rbn.mcp-servers.conditional-servers.devenv = {
+        markers = [ "devenv.nix" ];
+        command = lib.rbn.get-program config.programs.devenv.package;
+        args = [ "mcp" ];
       };
     };
 }
