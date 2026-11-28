@@ -166,6 +166,7 @@ in
       # keep-sorted end
 
       home.packages = with pkgs.llm-agents; [
+        funes
         openspec
         openspecui
       ];
