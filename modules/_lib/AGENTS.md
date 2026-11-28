@@ -15,12 +15,16 @@ Files by concern:
 | ----------- | ------------------------------------------------------------ |
 | `lsp.nix`   | `mk-lsp`                                                     |
 | `macos.nix` | `macos.{keycode,symbolic-hotkey}` (the one nested namespace) |
-| `shell.nix` | `argv`                                                       |
+| `shell.nix` | `argv`, `get-program`, `get-program'`, `mk-nu-script`        |
 | `sops.nix`  | `get-file`, `get-secrets`, `get-secret`, `get-secret'`       |
 | `yaml.nix`  | `from-yaml`, `render-yaml`                                   |
 
 Helpers must be pure functions.
 Add a new concern as a new file — it is auto-collected; name helpers kebab-case.
+
+A helper that builds a derivation takes `pkgs` as an argument (`mk-nu-script pkgs ./foo.nu`), never from its file's arguments.
+`lib.rbn` is built once at flake level, outside any system, so the only `pkgs` it could capture is not the host's: a darwin home could get a Linux build, or the reverse.
+`mk-nu-script` wraps `writers.writeNuBin`, which has no checker of its own, with `nu-check --debug` as `check`, so a parse error fails the build instead of the first run.
 
 ## `argv` — why it exists
 

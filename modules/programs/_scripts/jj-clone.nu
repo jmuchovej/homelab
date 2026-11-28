@@ -1,8 +1,16 @@
-# Maps both the shorthand (`github`) and the real clone host (`github.com`) to
-# the directory under `~/Documents/src`. Generated from the `forges` table in
-# `programs/terminal/jujutsu.nix`, so it cannot drift from the jj email scopes or
-# git's `insteadOf` rewrites. The `{}` default keeps this file valid standalone.
-const FORGES = {} # @@forge-dirs@@
+# Forges as rows of `dir`, `host`, `short`; empty when the file is absent, so
+# every URL then falls through to its own host.
+def forges []: nothing -> list {
+  let path = $env.XDG_CONFIG_HOME | path join "rbn" "forges.toml"
+  if not ($path | path exists) {
+    return []
+  }
+  open $path | items {|dir, forge| $forge | insert dir $dir }
+}
+
+def forge-dir [forges: list, token: string] {
+  $forges | where {|f| $token == $f.short or $token == $f.host } | get -o 0.dir
+}
 
 # Clone into `~/Documents/src/{forge}/{owner}/{repo}` and link it into a view.
 #
@@ -24,9 +32,9 @@ def main [
     | str replace -r '^[^@/]+@' ''
     | str replace -r '[:/].*$' '')
 
-  let dir = ($FORGES
-    | get -o ($url | split row ":" | first)
-    | default ($FORGES | get -o $host)
+  let forges = (forges)
+  let dir = (forge-dir $forges ($url | split row ":" | first)
+    | default (forge-dir $forges $host)
     | default $host)
 
   # Everything after the host (or the shorthand token) is `owner/repo`.

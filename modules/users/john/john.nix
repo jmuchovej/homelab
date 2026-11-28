@@ -85,6 +85,7 @@ in
         <rbn/suite/common>
         <rbn/suite/development>
 
+        <rbn/programs/scripts>
         <rbn/programs/terminal/bacon>
         <rbn/programs/terminal/topgrade>
 
