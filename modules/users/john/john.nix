@@ -117,6 +117,7 @@ in
         <rbn/programs/development/toolchains/tauri>
         <rbn/programs/development/toolchains/android>
         <rbn/programs/development/toolchains/apple>
+        <rbn/programs/development/toolchains/ml>
         <rbn/programs/development/languages/opentofu>
 
         (when-desktop "waypoints" <rbn/programs/documents/waypoints>)
