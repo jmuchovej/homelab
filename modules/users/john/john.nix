@@ -179,8 +179,8 @@ in
         <rbn/programs/media/spotify>
         <rbn/programs/desktop/openconnect>
         <rbn/programs/desktop/setapp>
-        <rbn/programs/toolchains/api/bruno>
-        <rbn/programs/toolchains/api/postman>
+        <rbn/programs/development/toolchains/api/bruno>
+        <rbn/programs/development/toolchains/api/postman>
 
         <rbn/programs/desktop/utils/alt-tab>
         <rbn/programs/desktop/utils/appcleaner>
