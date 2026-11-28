@@ -210,6 +210,10 @@
           max-jobs = "auto";
           cores = 0;
 
+          # since macOS can't initial a sandbox for a derivate with a large input
+          #   closure, we need to disable the sandbox
+          sandbox = false;
+
           extra-sandbox-paths = [
             "/System/Library/Frameworks"
             "/System/Library/PrivateFrameworks"
@@ -231,7 +235,7 @@
           };
         };
 
-        optimise.automatic = true;
+        optimise.automatic = lib.mkForce false;
 
         linux-builder = {
           enable = true;
