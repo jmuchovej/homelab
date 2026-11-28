@@ -35,12 +35,11 @@ resource "authentik_stage_password" "authn" {
 resource "authentik_stage_authenticator_validate" "authn-mfa" {
   name                  = "default-authentication-mfa-validation"
   device_classes        = ["totp", "duo", "webauthn"]
-  not_configured_action = "deny"
+  not_configured_action = "configure"
   last_auth_threshold   = "seconds=0"
   configuration_stages = [
-    authentik_stage_authenticator_totp.totp.id,
-    authentik_stage_authenticator_duo.duo.id,
     authentik_stage_authenticator_webauthn.webauthn.id,
+    authentik_stage_authenticator_duo.duo.id,
   ]
 }
 
@@ -74,6 +73,14 @@ resource "authentik_flow_stage_binding" "authn-mfa" {
   target               = authentik_flow.authn.uuid
   stage                = authentik_stage_authenticator_validate.authn-mfa.id
   order                = 30
+  re_evaluate_policies = true
+}
+
+resource "authentik_flow_stage_binding" "authn-totp-enroll" {
+  target               = authentik_flow.authn.uuid
+  stage                = authentik_stage_authenticator_totp.totp.id
+  order                = 35
+  evaluate_on_plan     = false
   re_evaluate_policies = true
 }
 
@@ -115,6 +122,13 @@ resource "authentik_policy_expression" "authn-mfa-required" {
   EOT
 }
 
+resource "authentik_policy_expression" "authn-totp-missing" {
+  name       = "authn-totp-missing"
+  expression = <<-EOT
+    return not ak_user_has_authenticator(request.user, "totp")
+  EOT
+}
+
 resource "authentik_policy_reputation" "authn-captcha" {
   name           = "authn-conditional-captcha"
   check_ip       = true
@@ -134,6 +148,12 @@ resource "authentik_policy_binding" "authn-mfa-required" {
   policy         = authentik_policy_expression.authn-mfa-required.id
   order          = 0
   failure_result = true
+}
+
+resource "authentik_policy_binding" "authn-totp-missing" {
+  target = authentik_flow_stage_binding.authn-totp-enroll.id
+  policy = authentik_policy_expression.authn-totp-missing.id
+  order  = 0
 }
 
 resource "authentik_policy_binding" "authn-captcha-conditional" {
