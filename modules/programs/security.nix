@@ -51,7 +51,7 @@
                 key = signing-key;
                 backends.ssh.program = config.programs.git.settings.gpg.ssh.program or "ssh-keygen";
               };
-              git.sign-on-push = true;
+              revsets.git-sign-on-push = "~signed() & mine()";
             };
           };
       };
