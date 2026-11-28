@@ -122,10 +122,16 @@ in
         (when-desktop "waypoints" <rbn/programs/documents/waypoints>)
 
         <rbn/services/ssh-agent>
+
         <rbn/programs/ai-tools>
-        <rbn/programs/ai-tools/gemini>
-        <rbn/programs/ai-tools/claude>
         <rbn/programs/ai-tools/mcp>
+        # keep-sorted start
+        <rbn/programs/ai-tools/claude>
+        <rbn/programs/ai-tools/codex>
+        <rbn/programs/ai-tools/copilot>
+        <rbn/programs/ai-tools/gemini>
+        <rbn/programs/ai-tools/opencode>
+        # keep-sorted end
       ];
 
     hm = _: {
@@ -168,6 +174,7 @@ in
         <rbn/programs/social/zoom>
         <rbn/programs/social/zulip>
         <rbn/programs/media/ferium>
+        <rbn/programs/media/spotify>
         <rbn/programs/desktop/openconnect>
         <rbn/programs/desktop/setapp>
         <rbn/programs/toolchains/api/bruno>
