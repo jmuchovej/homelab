@@ -50,6 +50,11 @@
         terminal.detect_venv = "off";
       };
 
+      programs.git.ignores = [
+        ".devenv/"
+        "devenv.local.nix"
+      ];
+
       programs.devenv = {
         enable = true;
         package = devenv-pkg;

@@ -5,5 +5,11 @@
       package = pkgs.direnv;
       nix-direnv.enable = true;
     };
+
+    programs.git.ignores = [
+      ".direnv/"
+      ".envrc.local"
+      "!.envrc"
+    ];
   };
 }

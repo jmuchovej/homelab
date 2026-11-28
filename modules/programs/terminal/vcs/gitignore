@@ -1,8 +1,6 @@
 _research/
 .scratch/
 .arxiv/
-.devenv/
-.direnv/
 .env*
 
 # Created by https://www.toptal.com/developers/gitignore/api/macos,windows,linux
