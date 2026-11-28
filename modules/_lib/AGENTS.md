@@ -17,6 +17,7 @@ Files by concern:
 | `macos.nix` | `macos.{keycode,symbolic-hotkey}` (the one nested namespace) |
 | `shell.nix` | `argv`                                                       |
 | `sops.nix`  | `get-file`, `get-secrets`, `get-secret`, `get-secret'`       |
+| `virt.nix`  | `mk-uuid`, `mk-vm-mac` (stable libvirt identities)           |
 | `yaml.nix`  | `from-yaml`, `render-yaml`                                   |
 
 Helpers must be pure functions.

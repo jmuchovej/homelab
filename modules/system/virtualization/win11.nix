@@ -1,20 +1,15 @@
-{ inputs, lib, ... }:
+{
+  inputs,
+  lib,
+  __findFile,
+  ...
+}:
 let
   inherit (lib)
     recursiveUpdate
     optionalAttrs
     makeBinPath
     ;
-
-  # Deterministic UUID from a seed string (md5 -> 8-4-4-4-12), so the domain
-  # and network keep a stable identity across rebuilds without random state.
-  mk-uuid =
-    s:
-    let
-      h = builtins.hashString "md5" s;
-      sub = a: b: builtins.substring a b h;
-    in
-    "${sub 0 8}-${sub 8 4}-${sub 12 4}-${sub 16 4}-${sub 20 12}";
 
   # Nix has no hex parser; PCI bus/slot/function are hex in `lspci` output.
   hex-digit =
@@ -75,13 +70,17 @@ in
       { }
     else
       {
+        includes = [ <rbn/system/virtualization/libvirt> ];
+
         nixos =
           {
-            host,
+            config,
+            lib,
             pkgs,
             ...
           }:
           let
+            inherit (lib.rbn) mk-uuid;
             nixvirt = inputs.nixvirt.lib;
 
             # ── GPU PCI address (only forced when gpu != null) ──────────
@@ -127,6 +126,7 @@ in
                   mode = "host-passthrough";
                   check = "none";
                 };
+                devices.emulator = "${config.virtualisation.libvirtd.qemu.package}/bin/qemu-system-x86_64";
               }
               // optionalAttrs (gpu != null) {
                 devices.hostdev = [
@@ -195,13 +195,7 @@ in
             '';
           in
           {
-            # `imports` is a special module key — it must stay top-level and
-            # cannot be wrapped in mkMerge/mkIf. GPU-only settings below use
-            # inline mkIf instead.
-            imports = [ inputs.nixvirt.nixosModules.default ];
-
             virtualisation.libvirt = {
-              enable = true;
               swtpm.enable = true;
               connections."qemu:///system" = {
                 domains = [
@@ -224,10 +218,7 @@ in
               };
             };
 
-            environment.systemPackages = with pkgs; [
-              virt-manager
-              virtiofsd
-            ];
+            environment.systemPackages = [ pkgs.virtiofsd ];
 
             # ── GPU-passthrough-only settings ──────────────────────────
             boot.kernelParams = lib.mkIf (gpu != null) [
