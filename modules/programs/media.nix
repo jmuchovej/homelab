@@ -35,12 +35,14 @@
         };
 
         targets.darwin.defaults."digital.twisted.noTunes" = {
-          replacement = "/Applications/Spotify.app";
+          replacement = "~/Applications/Spotify.app";
           hideIcon = 1;
         };
       };
 
-      macos.homebrew.casks = [ "spotify" ];
+      macos = _: {
+        homebrew.casks = [ "spotify" ];
+      };
     };
   };
 }
