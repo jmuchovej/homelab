@@ -72,6 +72,8 @@
           # IaC / deploy
           opentofu
           deploy-rs
+          # `just bootstrap k8s update-charts` pulls OCI-only charts
+          kubernetes-helm
           # `just bootstrap nix install`: nixos-anywhere itself, and an
           # OpenSSL-linked ssh-keygen (Apple's cannot read PKCS#8 host keys)
           nixos-anywhere

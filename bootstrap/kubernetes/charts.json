@@ -1,0 +1,12 @@
+{
+  "cilium": {
+    "version": "1.19.5",
+    "url": "https://helm.cilium.io/cilium-1.19.5.tgz",
+    "hash": "sha256-VrYERaLGULOHzi7bE8/Y2DIZqdppOwUjkV26i+RRop4="
+  },
+  "flux-operator": {
+    "version": "0.52.0",
+    "oci": "oci://ghcr.io/controlplaneio-fluxcd/charts/flux-operator",
+    "hash": "sha256-fx9lX5S3HreYUNYIsudRpmxhn1XHYQeacMxM3Pac4wY="
+  }
+}

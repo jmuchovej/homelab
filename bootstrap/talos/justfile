@@ -5,6 +5,7 @@ set default-list
 root := parent_directory(parent_directory(source_directory()))
 schemas := source_directory() / "schemas"
 machineconfig := source_directory() / "machineconfig.yaml"
+image := source_directory() / "image.json"
 
 # Vendored for the same reason as the Kubernetes schemas next door: the build
 # sandbox has no network, and the manifest's relative `$schema` modeline reads
@@ -39,3 +40,41 @@ update-schemas:
     | save -f ($schemas | path join "SOURCES.json")
 
     print $"vendored the talos ($talos_m) schema into ($schemas) \(image pin v($talos_v)\)"
+
+# The vanilla schematic is the one `talosctl gen config` prints as its default
+# installer; a schematic with extensions changes this id and the image pin.
+[doc('Refresh the Talos nocloud image URL and hash, and its Kubernetes version, for the pinned installer image')]
+[script("nu")]
+update-image:
+    let image = (open "{{ machineconfig }}" | get -o machine.install.image)
+    if ($image | is-empty) {
+      print -e "could not read machine.install.image from the talos machineconfig"
+      exit 1
+    }
+
+    let version = ($image | split row ":" | last)
+    let schematic = "376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba"
+    let url = $"https://factory.talos.dev/image/($schematic)/($version)/nocloud-amd64.raw.xz"
+
+    print $"prefetching ($url)"
+    let hash = (^nix store prefetch-file --json $url | from json | get hash)
+
+    # talosctl's own default can be newer than this release accepts
+    let constants = $"https://raw.githubusercontent.com/siderolabs/talos/($version)/pkg/machinery/constants/constants.go"
+    let kubernetes = (
+      http get --raw $constants
+      | lines
+      | parse --regex '^\s*DefaultKubernetesVersion\s*=\s*"(?<v>[0-9.]+)"'
+      | get -o 0.v
+    )
+    if ($kubernetes | is-empty) {
+      print -e $"could not read DefaultKubernetesVersion from ($constants)"
+      exit 1
+    }
+
+    { version: $version, url: $url, hash: $hash, kubernetes: $kubernetes }
+    | to json
+    | $"($in)\n"
+    | save -f "{{ image }}"
+
+    print $"recorded the ($version) nocloud image \(Kubernetes ($kubernetes)\) in {{ image }}"

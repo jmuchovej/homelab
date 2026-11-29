@@ -5,6 +5,8 @@ set default-list
 root := parent_directory(parent_directory(source_directory()))
 schemas := source_directory() / "schemas"
 cilium := source_directory() / "cilium.yaml"
+flux-operator := source_directory() / "flux-operator.yaml"
+charts := source_directory() / "charts.json"
 
 # Vendored rather than fetched at build time because the build sandbox has no
 # network, and because the same files back the manifests' relative `$schema`
@@ -77,3 +79,35 @@ update-schemas:
     | save -f ($schemas | path join "SOURCES.json")
 
     print $"vendored (ls $schemas | length) files into ($schemas) \(cilium chart ($cilium_v), kubernetes ($kube_v)\)"
+
+[doc('Refresh chart versions and hashes for the Talos seed render (after bumping a HelmChart spec.version)')]
+[script("nu")]
+update-charts:
+    let crs = (
+      ["{{ cilium }}", "{{ flux-operator }}"]
+      | each {|f| [] | append (open $f) | where kind == "HelmChart" | first }
+    )
+
+    let charts = (
+      $crs
+      | reduce -f {} {|cr, acc|
+          let s = $cr.spec
+          let entry = if ($s.chart | str starts-with "oci://") {
+            let dir = (mktemp -d)
+            print $"pulling ($s.chart) ($s.version)"
+            ^helm pull $s.chart --version $s.version --destination $dir
+            let hash = (^nix hash file --type sha256 --sri (ls $dir | get name | first) | str trim)
+            rm -rf $dir
+            { version: $s.version, oci: $s.chart, hash: $hash }
+          } else {
+            let url = $"($s.repo | str trim --right --char '/')/($s.chart)-($s.version).tgz"
+            print $"prefetching ($url)"
+            let hash = (^nix store prefetch-file --json $url | from json | get hash)
+            { version: $s.version, url: $url, hash: $hash }
+          }
+          $acc | insert $cr.metadata.name $entry
+        }
+    )
+
+    $charts | to json | $"($in)\n" | save -f "{{ charts }}"
+    print $"recorded ($charts | columns | str join ', ') in {{ charts }}"
