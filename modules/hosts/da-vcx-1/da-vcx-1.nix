@@ -32,6 +32,12 @@
       # backs the default zfs-ssd StorageClass (and its deprecated `zfs` alias)
       "warp/k8s/pvcs" = { };
     };
+
+    virtualization.uplink = "enp7s0";
+    talos.guests."waypoints.so" = {
+      address = "10.64.11.1";
+      vlan = "talos-waypoints";
+    };
   };
 
   den.aspects.da-vcx-1 = {
@@ -53,6 +59,7 @@
       # Virtualization
       <rbn/system/virtualization/apptainer>
       <rbn/system/virtualization/apptainer/nvidia>
+      <rbn/system/virtualization/talos>
       # (<rbn/system/virtualization/win11> {
       #   vhd = "/warp/vms/win11.qcow2";
       #   vcpus = 8;
