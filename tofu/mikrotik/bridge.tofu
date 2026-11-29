@@ -1,7 +1,7 @@
 locals {
   port_pvids = {
     for name, p in var.ports : name => (
-      p.role == "access" ? local.vlans[p.access].vlan_id : 1
+      contains(["access", "hybrid"], p.role) ? local.vlans[p.access].vlan_id : 1
     )
   }
 
@@ -11,14 +11,22 @@ locals {
   ]
   access_ports = {
     for name, p in var.ports : name =>
-    p.access if p.role == "access"
+    p.access if contains(["access", "hybrid"], p.role)
+  }
+  hybrid_tagged = {
+    for name, p in var.ports : name =>
+    p.tagged if p.role == "hybrid"
   }
 
   derived_bridge_vlans = {
     for vlan_key, v in local.vlans : vlan_key => {
       vid     = tostring(v.vlan_id)
       comment = v.comment
-      tagged  = concat(["bridge"], local.trunk_ports)
+      tagged = concat(
+        ["bridge"],
+        local.trunk_ports,
+        [for port_name, tags in local.hybrid_tagged : port_name if contains(tags, vlan_key)],
+      )
       untagged = [
         for port_name, access_key in local.access_ports :
         port_name if access_key == vlan_key

@@ -50,27 +50,43 @@ variable "wan-port" {
 
 variable "ports" {
   type = map(object({
-    role    = string           # "trunk" | "access"
-    access  = optional(string) # catalog vlans key (required when role=access)
+    role    = string                     # "trunk" | "access" | "hybrid"
+    access  = optional(string)           # catalog vlans key (required when role=access|hybrid)
+    tagged  = optional(list(string), []) # catalog vlans keys (role=hybrid only)
     comment = optional(string)
   }))
   description = <<-EOT
     Physical port layout keyed by interface name (wifi interfaces are valid keys).
-    `trunk` carries every VLAN tagged; `access` carries one VLAN untagged.
+    `trunk` carries every VLAN tagged; `access` carries one VLAN untagged;
+    `hybrid` carries `access` untagged (as pvid) and each `tagged` VLAN tagged.
   EOT
   default     = {}
 
   validation {
     condition = alltrue([
-      for k, v in var.ports : contains(["trunk", "access"], v.role)
+      for k, v in var.ports : contains(["trunk", "access", "hybrid"], v.role)
     ])
-    error_message = "Every port's role must be one of: trunk, access."
+    error_message = "Every port's role must be one of: trunk, access, hybrid."
   }
   validation {
     condition = alltrue([
-      for k, v in var.ports : v.role != "access" || v.access != null
+      for k, v in var.ports : !contains(["access", "hybrid"], v.role) || v.access != null
     ])
-    error_message = "Every access port must set `access = \"<vlan-key>\"`."
+    error_message = "Every access or hybrid port must set `access = \"<vlan-key>\"`."
+  }
+  validation {
+    condition = alltrue([
+      for k, v in var.ports : v.role == "hybrid" || length(v.tagged) == 0
+    ])
+    error_message = "Only hybrid ports may set `tagged`."
+  }
+  validation {
+    condition = alltrue(flatten([
+      for k, v in var.ports : [
+        for t in v.tagged : contains(keys(var.catalog.vlans-for[split("-", var.relay)[0]]), t)
+      ]
+    ]))
+    error_message = "Every `tagged` entry must be a catalog VLAN key carried at this relay's site."
   }
 }
 

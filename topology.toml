@@ -98,6 +98,19 @@ listen-port = 51820
     dhcp    = "dhcp5"
     pool    = "pool5"
 
+  [vlans.talos-waypoints]
+    id       = 6
+    vlan_id  = 64
+    name     = "talos-waypoints"
+    cidr     = "10.64.0.0/16"
+    gateway  = "10.64.0.1"
+    ranges   = [ "10.64.0.20-10.64.0.255", "10.64.2.0-10.64.255.254" ]
+    comment  = "Talos guest cluster: waypoints.so"
+    dhcp     = "dhcp6"
+    pool     = "pool6"
+    sites    = [ "da" ]
+    isolated = true
+
 # Per-DC addressing, merged over the shared `vlans` above. Only what must
 # differ between sites is here = the lab VLAN (k8s lives on it, and the node is
 # the SNAT source for pod egress) and its LoadBalancer pool. mgmt/trusted/

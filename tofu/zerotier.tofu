@@ -40,6 +40,15 @@ resource "zerotier_network" "holonet" {
     }
   }
 
+  dynamic "route" {
+    for_each = local.isolated-routes
+
+    content {
+      target = route.value.target
+      via    = route.value.via
+    }
+  }
+
   flow_rules = <<-EOT
     #
     # Default rule set: allow IPv4/IPv6/ARP, otherwise behave like a standard

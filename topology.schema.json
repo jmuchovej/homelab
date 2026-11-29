@@ -263,7 +263,18 @@
         "pool": { "type": "string", "pattern": "^pool[0-9]+$" },
         "cidr": { "$ref": "#/definitions/cidr" },
         "gateway": { "$ref": "#/definitions/ipv4" },
-        "ranges": { "$ref": "#/definitions/dhcp-ranges" }
+        "ranges": { "$ref": "#/definitions/dhcp-ranges" },
+        "sites": {
+          "description": "Sites whose relays carry this VLAN; absent means every site.",
+          "type": "array",
+          "items": { "$ref": "#/definitions/site" },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "isolated": {
+          "description": "The router drops new connections from this VLAN to private addresses outside it, and answers it with ICMP only.",
+          "type": "boolean"
+        }
       },
       "dependentRequired": {
         "cidr": ["gateway", "ranges"],

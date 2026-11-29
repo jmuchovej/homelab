@@ -1,7 +1,12 @@
 locals {
   relay-counter = tonumber(regex("[0-9]+$", var.relay))
 
-  vlan-interfaces = local.vlans
+  # A switch carries an isolated VLAN at L2 only: an address there is a second,
+  # unfiltered gateway out of it.
+  vlan-interfaces = {
+    for k, v in local.vlans : k => v
+    if var.role == "router" || !v.isolated
+  }
 
   vlan-mask-bits = { for k, v in local.vlans : k => split("/", v.cidr)[1] }
 
@@ -13,7 +18,7 @@ locals {
       }
     },
     {
-      for k, v in local.vlans : k => {
+      for k, v in local.vlan-interfaces : k => {
         address = (
           var.role == "router"
           ? "${v.gateway}/${local.vlan-mask-bits[k]}"

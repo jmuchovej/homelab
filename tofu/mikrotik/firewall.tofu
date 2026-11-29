@@ -1,5 +1,32 @@
 locals {
   router-filter = var.role == "router"
+
+  isolated-vlans = local.router-filter ? {
+    for k, v in local.vlans : k => v if v.isolated
+  } : {}
+}
+
+resource "routeros_ip_firewall_filter" "fwd_drop_isolated_to_private" {
+  for_each = local.isolated-vlans
+
+  action           = "drop"
+  chain            = "forward"
+  connection_state = "new"
+  src_address      = each.value.cidr
+  dst_address      = "!${each.value.cidr}"
+  dst_address_list = "rfc1918"
+  comment          = "Isolate ${each.value.comment}: drop new connections to private space outside it"
+
+  depends_on = [routeros_ip_firewall_addr_list.rfc1918]
+}
+
+resource "routeros_ip_firewall_filter" "input_drop_isolated" {
+  for_each = local.isolated-vlans
+
+  action      = "drop"
+  chain       = "input"
+  src_address = each.value.cidr
+  comment     = "Isolate ${each.value.comment}: router answers ICMP only"
 }
 
 resource "routeros_ip_firewall_filter" "r01_input_established" {
@@ -331,11 +358,17 @@ resource "routeros_ipv6_firewall_filter" "rule" {
 locals {
   ipv4-filter-order = local.router-filter ? concat(
     [routeros_ip_firewall_filter.r01_input_established.id],
+    # First of the forward rules: every accept below it would admit an isolated VLAN.
+    [for k, _ in local.isolated-vlans : routeros_ip_firewall_filter.fwd_drop_isolated_to_private[k].id],
     [routeros_ip_firewall_filter.fwd_vlans_to_wan[0].id],
     [
       routeros_ip_firewall_filter.r08_input_drop_invalid.id,
       routeros_ip_firewall_filter.r09_input_icmp.id,
       routeros_ip_firewall_filter.r10_input_loopback_capsman.id,
+    ],
+    # After the ICMP accept, ahead of the DNS/NTP accepts that admit vlan-cidrs.
+    [for k, _ in local.isolated-vlans : routeros_ip_firewall_filter.input_drop_isolated[k].id],
+    [
       # Must precede r11: VLAN interfaces are not in the LAN list, so its
       # `!LAN` drop would otherwise catch their DNS and NTP queries.
       routeros_ip_firewall_filter.input_dns_allow["udp"].id,

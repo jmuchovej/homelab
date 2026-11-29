@@ -15,10 +15,17 @@ locals {
 
   # Shared `vlans` / `k8s` with `networks.<dc>` merged over them. A DC that
   # differs nowhere needs no `networks` entry at all.
+  #
+  # Every VLAN gets `isolated` (default false) and none keeps `sites`: the
+  # module's `role == "router" ? local.vlans : {}` conditionals type-check only
+  # while all VLANs share one shape.
   vlans-for = {
     for dc in local.dcs : dc => {
-      for k, v in local.topology.vlans : k =>
-      merge(v, try(local.topology.networks[dc][k], {}))
+      for k, v in local.topology.vlans : k => merge(
+        { isolated = false },
+        { for attr, val in v : attr => val if attr != "sites" },
+        try(local.topology.networks[dc][k], {}),
+      ) if contains(try(v.sites, [dc]), dc)
     }
   }
 
@@ -32,6 +39,15 @@ locals {
       via    = local.topology.network["${dc}-relay01"].ip
     }
   }
+
+  isolated-routes = merge([
+    for dc in local.dcs : {
+      for k, v in local.vlans-for[dc] : "${dc}-${k}" => {
+        target = v.cidr
+        via    = local.topology.network["${dc}-relay01"].ip
+      } if v.isolated && can(local.topology.vlans[k].sites)
+    }
+  ]...)
 
   catalog = {
     vlans-for    = local.vlans-for

@@ -4,7 +4,7 @@ resource "routeros_ip_dns" "this" {
   allow_remote_requests = true
   servers               = [local.vip, "9.9.9.9", "1.1.1.1"]
   mdns_repeat_ifaces = concat(
-    [for k, _ in local.vlans : routeros_interface_vlan.vlan[k].name],
+    [for k, v in local.vlans : routeros_interface_vlan.vlan[k].name if !v.isolated],
     [for k, _ in var.wifi : routeros_wifi.this[k].name],
   )
 }

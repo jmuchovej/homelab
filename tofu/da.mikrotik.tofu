@@ -33,11 +33,15 @@ locals {
     "da-hubitat-c8.eth1" = "10.32.4.2"
   }
 
+  # PRUNE: all four lab ports carry talos-waypoints tagged until the port
+  # da-vcx-1 occupies is identified; then drop `tagged` from the other three.
+  da-lab-hybrid = { role = "hybrid", access = "lab", tagged = ["talos-waypoints"] }
+
   da-ports = {
     relay01 = {
       ether2 = { role = "access", access = "mgmt" }
-      ether3 = { role = "access", access = "lab" }
-      ether4 = { role = "access", access = "lab" }
+      ether3 = local.da-lab-hybrid
+      ether4 = local.da-lab-hybrid
       ether5 = { role = "trunk", comment = "Downstream trunk (relay02 ether1)" }
       wifi1  = { role = "access", access = "guest", comment = "Holonet wifi → guest VLAN by default" }
       wifi2  = { role = "access", access = "iot", comment = "Droids wifi → iot VLAN" }
@@ -45,8 +49,8 @@ locals {
     relay02 = {
       ether1 = { role = "trunk", comment = "Trunk uplink (relay01 ether5)" }
       ether2 = { role = "access", access = "mgmt" }
-      ether3 = { role = "access", access = "lab" }
-      ether4 = { role = "access", access = "lab" }
+      ether3 = local.da-lab-hybrid
+      ether4 = local.da-lab-hybrid
       ether5 = { role = "access", access = "trusted" }
       ether6 = { role = "access", access = "trusted" }
       ether7 = { role = "access", access = "trusted" }
