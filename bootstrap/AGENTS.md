@@ -13,15 +13,15 @@ A directory here takes whatever form fits its target — a script, a justfile, N
 `mikrotik/` stays imperative on purpose: first-boot authenticates as the factory admin before any API user exists, so expressing it in OpenTofu would mean `local-exec` provisioners.
 At most one OpenTofu root module exists here, shared by every target that needs one, because `import`, `moved` and `backend` are root-only constructs.
 
-| Directory     | What it holds                                                                                                   | Hands off to                                   |
-| ------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `nix/`        | installer-ISO host (`iso.nix`) and `justfile` (ISO build/sync, `facter`, `install`)                             | `deploy` / `nh`                                |
-| `kubernetes/` | k3s seed manifests, their `schemas/`, and their build check (`checks.nix`), read by `<rbn/services/kubernetes>` | Flux                                           |
-| `mikrotik/`   | RouterOS first-boot script (`rbn-bootstrap.rsc`) and `justfile`                                                 | OpenTofu                                       |
-| `talos/`      | non-secret machine-config base and its `schemas/`, read by `<rbn/system/virtualization/talos>`                  | Flux inside the guest (consumer not yet built) |
-| `cloudflare/` | placeholders only — the R2 state bucket and the scoped API token the `tofu/` root consumes                      | OpenTofu (not yet built)                       |
+| Directory     | What it holds                                                                                                                                                                                                            | Hands off to             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| `nix/`        | installer-ISO host (`iso.nix`) and `justfile` (ISO build/sync, `facter`, `install`)                                                                                                                                      | `deploy` / `nh`          |
+| `kubernetes/` | seed manifests, their `schemas/` and build check (`checks.nix`), the Talos overlay, `charts.json`, and the Talos render (`talos-seeds.nix`), read by `<rbn/services/kubernetes>` and `<rbn/system/virtualization/talos>` | Flux                     |
+| `mikrotik/`   | RouterOS first-boot script (`rbn-bootstrap.rsc`) and `justfile`                                                                                                                                                          | OpenTofu                 |
+| `talos/`      | machine-config patch, its `schemas/`, the nocloud image pin (`image.json`), and its build check (`checks.nix`), read by `<rbn/system/virtualization/talos>`                                                              | Flux inside the guest    |
+| `cloudflare/` | placeholders only — the R2 state bucket and the scoped API token the `tofu/` root consumes                                                                                                                               | OpenTofu (not yet built) |
 
-Entry point is the root justfile: `just bootstrap nix <recipe>` and `just bootstrap mikrotik <recipe>`; `just --list bootstrap <target>` shows each set.
+Entry point is the root justfile: `just bootstrap nix <recipe>`, `just bootstrap mikrotik <recipe>`, `just bootstrap k8s <recipe>`, and `just bootstrap talos <recipe>`; `just --list bootstrap <target>` shows each set.
 Every justfile here also works standalone (`just -f bootstrap/<target>/justfile …`).
 
 ## Flake discovery
@@ -63,12 +63,27 @@ Nothing else under `bootstrap/` is auto-imported; aspects read `kubernetes/` and
 ## kubernetes/ and talos/: the k3s/Talos seam
 
 - `cilium.yaml` and `flux-operator.yaml` are k3s `HelmChart` CRs: k3s's helm-controller pulls the charts at runtime.
-  `cilium-values.yaml`, `flux-instance.yaml`, and `flux-agekey.yaml` are distro-neutral.
-- A Talos consumer supplies `cluster.inlineManifests` from rendered Helm output or a Flux `HelmRelease` instead of the `HelmChart` CRs.
-  That is the point at which a `k3s/` vs `talos/` split under `kubernetes/` earns its cost; do not split speculatively before a consumer exists.
-- `flux-instance.yaml` carries the sync path `kubernetes/clusters/<dc-domain>/flux`; k3s re-applies it from the node's generation, so it must be edited here, never patched live.
-- `talos/machineconfig.yaml` is the non-secret half; the cluster PKI merges from sops at activation and never enters the store.
-  Its `machine.install.image` pin is what `just bootstrap talos update-schemas` reads to choose the vendored Talos schema.
+  They are also the only place a chart version lives; `cilium-values.yaml`, `flux-instance.yaml`, and `flux-agekey.yaml` are distro-neutral.
+- The Talos consumer renders the same charts at build time instead (`talos-seeds.nix`) and hands the output to the guest as `cluster.inlineManifests`.
+  - `charts.json` is a cache of what that render must fetch — version, URL or OCI reference, and hash per chart — never a second source of the pins.
+    `just bootstrap k8s update-charts` rewrites it from the CRs, and the render fails naming that recipe when a CR's `spec.version` and `charts.json` disagree.
+  - An HTTP chart's URL is built as `<repo>/<chart>-<version>.tgz`, which is how Helm resolves the relative entries Cilium's index publishes, so no index lookup is needed; a repository publishing absolute URLs elsewhere would 404 and need one.
+  - `cilium-values.talos.yaml` is layered after `cilium-values.yaml` as a second `--values` file and carries only keys whose values differ on Talos: KubePrism at `localhost:7445`, Talos's own cgroup mount, and the chart's capability lists minus `SYS_MODULE`, which Talos forbids.
+  - The Flux operator render carries its CRDs and a `flux-system` Namespace, because `--create-namespace` and CRD installation are Helm install behaviour a template render does not get.
+    The split stays inside `kubernetes/` as two extra files rather than a `k3s/` vs `talos/` subtree, because the manifests themselves remain shared.
+- `flux-instance.yaml` carries the sync path `kubernetes/clusters/<dc-domain>/flux`; k3s re-applies it from the node's generation, and a Talos hypervisor's apply unit re-applies it on change, so it must be edited here, never patched live.
+- `talos/machineconfig.yaml` is a `talosctl gen config --config-patch` patch, never a complete config.
+  At activation the guest's seed unit runs `gen config <cluster> <endpoint> --with-secrets <bundle from sops>` with this patch and the inline-manifests patch, so the PKI never enters the store; `talos/checks.nix` runs the same generation over a throwaway `gen secrets` bundle and fails the host build on anything `validate --mode cloud` rejects.
+  `machineconfig patch` cannot do this merge: it rejects a `gen secrets` bundle as unknown keys.
+- The patch sets no hostname: `gen config` emits a `HostnameConfig` document with `auto: stable`, which conflicts with any other hostname setting.
+  The Talos aspect passes two more patches, one deleting that document (`$patch: delete`) and one adding a `HostnameConfig` with just `hostname`; merging a hostname onto the generated document fails validation, since `auto` and `hostname` are exclusive.
+  The config drive's `meta-data` (`local-hostname`) does not set it: Talos 1.13's nocloud platform recorded no hostname from it, and the node came up as its auto-generated name.
+  `talos/checks.nix` asserts the generated hostname, because `talosctl validate` passes without one.
+- Its `machine.install.image` pin is read three ways: `just bootstrap talos update-schemas` picks the vendored schema's minor from it, `update-image` builds the Image Factory nocloud URL for the vanilla schematic from it, and the Talos aspect passes its minor to `gen config --talos-version`.
+  `image.json` records the image's version, URL, and hash; evaluation fails naming `update-image` when its version disagrees with the pin.
+- `image.json` also records the Kubernetes version that Talos release ships (`DefaultKubernetesVersion` in its `pkg/machinery/constants/constants.go` at the pinned tag), and the aspect passes it as `gen config --kubernetes-version`.
+  Without it `gen config` uses the talosctl binary's own default, which follows nixpkgs' talosctl, not the installer: talosctl 1.14 emits Kubernetes 1.37, and a 1.13 node rejects the whole config at boot.
+  `talosctl validate` does not compare the two, so `talos/checks.nix` asserts the generated kubelet tag instead.
 
 ## Schema vendoring
 
@@ -83,5 +98,6 @@ The two pins answer to different upstreams: the Kubernetes API schemas follow th
 Note what the ratchet is for: kubeconform happily validates against a stale-but-valid schema, so nothing but the version comparison catches drift.
 The `linkFarm` layout in that file must match its two `-schema-location` templates; a new kind in the bootstrap manifests fails the check until its schema is vendored.
 
-**There is no equivalent ratchet on the Talos side**, and the Talos check does not read the vendored schema at all — `modules/system/virtualization/talos.nix` validates with `talosctl validate` because `check-jsonschema` against that schema reports nonsense (the comment there says why).
-A stale Talos schema therefore degrades the editor silently and nothing fails; re-run the recipe after bumping the image pin.
+The Talos side ratchets the image and the charts — `image.json` against `machine.install.image`, `charts.json` against the CRs — but not its config schema.
+`talos/checks.nix` validates with `talosctl validate` and never reads the vendored schema: the schema's top level is a `oneOf` over every Talos document kind, so `check-jsonschema` scores a v1alpha1 config against sibling branches and reports nonsense.
+A stale Talos schema therefore degrades the editor silently and nothing fails; re-run `update-schemas` after bumping the image pin.

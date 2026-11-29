@@ -5,7 +5,7 @@ paths:
 
 # kubernetes/clusters — per-cluster roots
 
-One directory per cluster, keyed by full domain (`da.jm0.io`, `en.jm0.io`).
+One directory per cluster, keyed by full domain (`da.jm0.io`, `en.jm0.io`, `waypoints.so`).
 The NixOS `FluxInstance` (`modules/services/kubernetes/kubernetes.nix`) syncs `clusters/${host.dc-domain}/flux` per host.
 
 ```
@@ -23,6 +23,19 @@ The NixOS `FluxInstance` (`modules/services/kubernetes/kubernetes.nix`) syncs `c
                             NetworkPolicies) + <domain>.sops.yaml (Flux-decrypted
                             per-cluster secrets). Empty until "Flux sops bootstrap".
 ```
+
+## Talos guest clusters
+
+`waypoints.so` is a Talos guest cluster: a VM a NixOS hypervisor declares in `talos.guests` host data (`modules/system/AGENTS.md`), not a k3s host.
+Its Cilium, Flux operator, FluxInstance, and `sops-age` Secret arrive as inline manifests from the hypervisor's seed, rendered from `bootstrap/kubernetes/` like the k3s seeds, and its context name is the domain's first label (`waypoints`).
+
+A guest cluster is the public, breachable tier, so its tree keeps it from consuming anything of the homelab's:
+
+- `apps/` selects only its own apps, never `../../../core`, whose shared infrastructure assumes the homelab's vaults and services.
+- It is not enrolled in the homelab's authentik — no outpost, no service connection, no `authentik.rbn/*` labels.
+- Its public exposure is a Cloudflare Tunnel dialled from inside it; the router forwards nothing to its VLAN.
+- Every credential it holds is scoped to it alone: its own 1Password vault and Cloudflare tokens limited to its own zone.
+- Storage reaches it only as virtual disks the hypervisor attaches, never as an NFS export mounted in the guest.
 
 ## Two sops layers — keep them straight
 

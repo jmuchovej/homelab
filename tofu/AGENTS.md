@@ -63,6 +63,45 @@ The 2026-09-18 renumber hit exactly this: the lab `routeros_ip_address` failed w
 Where a device-side invariant spans resources, spell it out with `depends_on` so a failure skips the dependents instead of stranding clients — the DHCP pool and server network now depend on `routers_ip_address.vlan_primary` for this reason.
 When adding a resource that hands clients addressing, ask what must already exist on the device for that config to be valid, and encode it.
 
+## Isolated VLANs and site-scoped VLANs
+
+Two optional catalog keys on a `topology.toml` VLAN change what the module builds for it.
+
+- `sites` scopes the VLAN to the named datacenters: `vlans-for` drops it for every other site, so no other relay gets its interface, pool, or DHCP server.
+  Absent means every site.
+- `isolated = true` adds two filter rules on the router role, derived from the catalog rather than written per VLAN.
+  The forward drop matches `connection-state=new`, `src-address=<cidr>`, `dst-address=!<cidr>`, and `dst-address-list=rfc1918`; the input drop matches `src-address=<cidr>` alone.
+
+Why the rules sit where they do:
+
+- The forward chain has no inter-VLAN drop, so every accept after the drop — `fwd_vlans_to_vip`, and RouterOS's default accept — would admit the VLAN.
+  The drop is therefore the first forward rule in `ipv4-filter-order`, ahead of `fwd_vlans_to_wan`.
+- Matching only `new` is what lets it sit ahead of everything: replies to connections that the lab, mgmt, or operators open toward the VLAN are established traffic and pass.
+- The destination is the `rfc1918` list, not an enumeration, so a VLAN or site added later, the ZeroTier overlay, and wg-holonet are covered without editing the rule.
+  The VLAN's own CIDR is excepted so a LoadBalancer block inside it stays reachable through the router.
+- The VLAN stays in `vlan-cidrs`, which is what gives it the WAN.
+  The hairpin dst-nat still turns the house's public address into the VIP for it, and the forward drop then catches that, so an isolated VLAN reaches none of the homelab's public hostnames from inside the house.
+- The input drop sits right after `r10_input_loopback_capsman`: the router answers the VLAN with ICMP, and with replies to its own connections, but not through the DNS and NTP accepts that admit `vlan-cidrs`.
+
+Two more places keep an isolated VLAN apart:
+
+- It is left out of `mdns_repeat_ifaces`, or the router would reflect the homelab's mDNS advertisements into it.
+- A switch carries it at L2 only, with no VLAN interface and no address.
+  The switch role has no forward filter, so an address there would be an unfiltered second gateway out of the VLAN.
+  The other VLANs still get a switch address (`cidrhost(cidr, <relay counter>)`), and the switch forwards between them unfiltered; that predates isolation and is unchanged.
+
+`vlans-for` gives every VLAN `isolated` (default `false`) and strips `sites`, because the module's `var.role == "router" ? local.vlans : {}` conditionals type-check only while all VLANs share one shape; a list attribute defaulted to `null` breaks that unification.
+The module reads `v.isolated` without a `try`, so losing that default fails the plan instead of silently un-isolating a VLAN.
+
+A VLAN that is both isolated and site-scoped gets a ZeroTier managed route via its site's relay01, so operators off-LAN can open connections to it.
+The route is a return path only: nothing on the VLAN is a ZeroTier member, and the forward drop covers the overlay.
+
+Guest-cluster VLANs (`talos-*`) are the first users:
+
+- The `hybrid` port role carries one VLAN untagged (`access`, as pvid) and others tagged (`tagged`), so a hypervisor's port gains a guest VLAN without its lab VLAN turning tagged on the host.
+- No dst-nat ever targets a guest VLAN; a guest cluster's public exposure is a tunnel dialled from inside it.
+- When a guest cluster peers BGP with the router, its peer takes a routing filter chain of its own scoped to its own LoadBalancer block — never the `k8s` template, whose filter admits the homelab's pool and would let a compromised guest announce homelab addresses.
+
 ## authentik is one instance, many sites
 
 Core (server, worker, database) runs only at da.
