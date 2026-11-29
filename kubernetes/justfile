@@ -23,10 +23,21 @@ kubeconfig cluster="":
       ["en", "en-t65-1"]
     ]
 
+    # Talos guests are host data, so their hypervisor is derived, not listed.
+    # The talosconfig stays on the hypervisor; only the kubeconfig leaves it.
+    cd "{{ root }}"
+    let guests = (
+      ^nix eval --json '.#nixosConfigurations' --apply 'cs: builtins.concatLists (builtins.attrValues (builtins.mapAttrs (node: c: let gs = c._module.specialArgs.host.talos.guests or { }; in map (cluster: { inherit node cluster; inherit (gs.${cluster}) name address; }) (builtins.attrNames gs)) cs))'
+      | from json
+      | each {|g| $g | insert context ($g.cluster | split row "." | first) }
+    )
+
     let wanted = "{{ cluster }}"
-    let targets = if ($wanted | is-empty) { $servers } else { $servers | where context == $wanted }
-    if ($targets | is-empty) {
-      print -e $"unknown cluster '($wanted)' — known: ($servers.context | str join ', ')"
+    let pick = {|xs| if ($wanted | is-empty) { $xs } else { $xs | where context == $wanted } }
+    let targets = (do $pick $servers)
+    let guest_targets = (do $pick $guests)
+    if ($targets | is-empty) and ($guest_targets | is-empty) {
+      print -e $"unknown cluster '($wanted)' — known: ($servers.context | append $guests.context | str join ', ')"
       exit 1
     }
 
@@ -61,7 +72,7 @@ kubeconfig cluster="":
       print $"legacy single-cluster kubeconfig backed up -> ($backup)"
     }
     if not ($state | path exists) {
-      { apiVersion: v1, kind: Config, current-context: $targets.0.context } | to yaml | save -f $state
+      { apiVersion: v1, kind: Config, current-context: ($targets | append $guest_targets).0.context } | to yaml | save -f $state
       chmod 600 $state
     }
 
@@ -103,6 +114,46 @@ kubeconfig cluster="":
       } | to yaml | save -f $file
       chmod 600 $file
       print $"($t.context) -> ($file)  [($addr), tls-server-name ($t.node)]"
+    }
+
+    for g in $guest_targets {
+      let hv = ($topology.clients | get -o $g.node | get -o ip)
+      if ($hv | is-empty) {
+        print -e $"($g.context): hypervisor ($g.node) has no clients.($g.node).ip in topology.toml — skipped"
+        continue
+      }
+
+      let talosconfig = $"/var/lib/talos/($g.name)/talosconfig"
+      let res = (
+        ^ssh -o ConnectTimeout=8 $"lab@($hv)"
+          doas talosctl --talosconfig $talosconfig -e $g.address -n $g.address kubeconfig -
+        | complete
+      )
+      if $res.exit_code != 0 {
+        print -e $"($g.context): no kubeconfig from ($g.name) via ($g.node) at ($hv) — skipped"
+        print -e ($res.stderr | str trim)
+        continue
+      }
+
+      # The guest's apiserver cert carries its declared address, so unlike k3s
+      # no tls-server-name is needed.
+      let src = ($res.stdout | from yaml)
+      let file = ($dir | path join $"($g.context).yaml")
+      {
+        apiVersion: v1
+        kind: Config
+        clusters: [{ name: $g.context, cluster: {
+          certificate-authority-data: $src.clusters.0.cluster.certificate-authority-data
+          server: $"https://($g.address):6443"
+        }}]
+        users: [{ name: $g.context, user: {
+          client-certificate-data: $src.users.0.user.client-certificate-data
+          client-key-data: $src.users.0.user.client-key-data
+        }}]
+        contexts: [{ name: $g.context, context: { cluster: $g.context, user: $g.context } }]
+      } | to yaml | save -f $file
+      chmod 600 $file
+      print $"($g.context) -> ($file)  [($g.address) via ($g.node)]"
     }
 
 # Every StorageClass here is reclaimPolicy: Delete, so deleting a PVC destroys

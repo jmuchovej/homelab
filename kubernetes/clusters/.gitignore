@@ -1,0 +1,3 @@
+# Cluster roots are named after domains, and a TLD can match a root
+# .gitignore pattern (`waypoints.so` vs `*.so`); this file overrides it.
+!/*/
