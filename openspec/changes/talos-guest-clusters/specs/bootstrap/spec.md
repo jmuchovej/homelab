@@ -61,7 +61,7 @@ Values a Talos node needs that a k3s node does not SHALL live in a Talos overlay
 
 ### Requirement: Talos machine-config base
 
-The non-secret half of a Talos control-plane machine config SHALL live at `bootstrap/talos/machineconfig.yaml` as a configuration patch with `@marker@` placeholders for the cluster identity, the control-plane endpoint, the node's static address, gateway, and interface selector, SHALL name public resolvers as the node's nameservers, and SHALL NOT set the hostname, which SHALL reach the guest through the config drive's metadata.
+The non-secret half of a Talos control-plane machine config SHALL live at `bootstrap/talos/machineconfig.yaml` as a configuration patch with `@marker@` placeholders for the cluster identity, the control-plane endpoint, the node's static address, gateway, and interface selector, SHALL name public resolvers as the node's nameservers, and SHALL NOT set the hostname, which the Talos guest aspect SHALL set by replacing the generated configuration's `HostnameConfig` document with one naming the guest.
 The Talos guest aspect SHALL render it by path and SHALL generate the complete machine configuration and the Talos client configuration at activation by applying the rendered patch over a configuration generated from the cluster's secrets bundle held in sops, so that no secret ever enters the Nix store.
 The host's system build SHALL validate the same generation with a throwaway secrets bundle and SHALL fail if the result is invalid for a cloud-platform node.
 The Talos image pin in that file SHALL be the value the `talos` submodule's `update-schemas` and `update-image` recipes read, SHALL be read by no other target's recipe, and the operating-system image SHALL be a fixed-output fetch whose URL and hash are recorded in `bootstrap/talos/` and SHALL fail the host build when the recorded version disagrees with the image pin.
@@ -71,10 +71,10 @@ The Talos image pin in that file SHALL be the value the `talos` submodule's `upd
 - **WHEN** a host declaring a Talos guest is built
 - **THEN** the build generates a configuration from a throwaway secrets bundle with the rendered base as a patch, runs `talosctl validate` on it in cloud mode, and fails if the configuration is invalid
 
-#### Scenario: Hostname arrives through the config drive
+#### Scenario: Hostname is set by the generated configuration
 
-- **WHEN** the rendered base and the guest's config drive are inspected
-- **THEN** the base sets no hostname, the drive's metadata names the guest, and the booted guest reports that name as its hostname
+- **WHEN** the rendered base and the generated machine configuration are inspected, and the guest has booted
+- **THEN** the base sets no hostname, the generated configuration's only `HostnameConfig` document names the guest and carries no `auto` mode, the host build fails if it does not, and the booted guest reports that name as its hostname and its Kubernetes node name
 
 #### Scenario: Base names public resolvers
 

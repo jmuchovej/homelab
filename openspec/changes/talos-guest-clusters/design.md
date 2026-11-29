@@ -87,23 +87,28 @@ A single include also means the libvirt import question cannot recur, because th
 
 ### D2: One libvirt base, shared by every guest aspect
 
-**Chosen:** `<rbn/system/virtualization/libvirt>` owns the NixVirt import at class level, `virtualisation.libvirt.enable`, `virtualisation.libvirt.package = pkgs.libvirt`, `virtualisation.libvirtd.qemu.runAsRoot = false` (D12), the operator group membership that `virtualization/operator` carries today, `virt-manager` and `qemu-utils` on the path, and the `virtualization.{uplink,images-dataset}` schema.
+**Chosen:** `<rbn/system/virtualization/libvirt>` owns the NixVirt import at class level, `virtualisation.libvirt.enable`, `virtualisation.libvirtd.package = pkgs.libvirt`, `virtualisation.libvirtd.qemu.runAsRoot = false` (D12), the operator group membership that `virtualization/operator` carries today, `virt-manager` and `qemu-utils` on the path, and the `virtualization.{uplink,images-dataset}` schema.
 `mk-uuid` and the MAC derivation move to `lib.rbn` so neither guest aspect carries a private copy.
 Every domain definition overrides `devices.emulator` to this flake's `pkgs.qemu`.
 `win11.nix` includes the base and drops its own import; its NAT network and GPU hook are untouched.
 
 **Why:** the duplicate-import failure is structural, and the fix is also the fix for the version drift: one place decides which libvirt and which qemu a hypervisor runs.
 NixVirt's value is its XML generator and activation helper, not its package pins.
+`virtualisation.libvirt.package` stays at NixVirt's default: it feeds only NixVirt's activation helper, whose Python bindings come from NixVirt's pinned channel and fail to build against a newer libvirt (verified: 10.9 bindings against libvirt 12.8).
+The helper is a client of the daemon, and libvirt's remote protocol is compatible across versions, so the cost is one extra libvirt client library in the closure, not a second daemon.
 
 **Alternatives:**
 
 - _Import NixVirt from `den.default.nixos.imports`_ — lands the module on every NixOS host including those with no guests; `virtualisation.libvirt.enable` defaults to false so it is inert, but a hypervisor concern does not belong in the universal floor.
-- _Keep NixVirt's packages_ — two libvirt closures on the host and a qemu two majors behind the one the kernel modules were built against.
+- _Keep NixVirt's packages_ — a libvirt daemon and a qemu two majors behind the ones this flake ships.
+- _Make NixVirt's nixpkgs follow this flake's_ — one libvirt closure, but NixVirt's helper hard-codes Python 3.11, which a newer nixpkgs need not carry, and it changes `flake.lock`.
 
 ### D3: Attachment is a tagged sub-interface of the uplink and macvtap, with no Linux bridge
 
 **Chosen:** for each guest the aspect declares `networking.vlans."<uplink>.<id>" = { id; interface = uplink; }`, adds `interface-name:<uplink>.<id>` to `networking.networkmanager.unmanaged`, and renders the domain's interface as `type = "direct"; source = { dev = "<uplink>.<id>"; mode = "bridge"; }` with a virtio model and the derived MAC.
 The hypervisor holds no address on the sub-interface.
+The sub-interface's `<uplink>.<id>-netdev` unit gets `restartIfChanged = false`: its script deletes and recreates the device, which destroys the running guest's macvtap and leaves the guest up with a dead NIC (found on the first deploy), and the unit changes whenever nixpkgs moves the tools on its `PATH`.
+On a hypervisor that is also a k3s node, Cilium's host datapath drops VLAN-tagged frames on the uplink unless the shared values set `bpf.vlanBypass`; they set `[0]` (found on the first deploy, as `VLAN traffic disallowed by VLAN filter`).
 
 **Why:** the uplink is the interface the cluster depends on, and enslaving it to a bridge means moving its address, its routes, Cilium's device selection, and the BGP session onto a new interface on a live node.
 A tagged sub-interface adds a device without changing any existing one.
@@ -136,14 +141,18 @@ The gateway is not the resolver because the router's resolver forwards to the ho
 
 ### D5: The machine config is generated at activation from a sops bundle and a store patch
 
-**Chosen:** the seed unit runs `talosctl gen config <cluster> <endpoint> --with-secrets <bundle from sops> --config-patch @<rendered base> --config-patch @<inline-manifests patch> --output-types controlplane,talosconfig --talos-version <installer minor> --with-docs=false --with-examples=false` into a root-only directory under `/var/lib/talos/<name>/`, then builds the cidata ISO with `user-data` and a `meta-data` carrying `local-hostname: <name>`.
+**Chosen:** the seed unit runs `talosctl gen config <cluster> <endpoint> --with-secrets <bundle from sops> --config-patch @<rendered base> --config-patch @<HostnameConfig delete> --config-patch @<HostnameConfig with hostname> --config-patch @<inline-manifests patch> --output-types controlplane,talosconfig --talos-version <installer minor> --kubernetes-version <image.json kubernetes> --with-docs=false --with-examples=false` into a root-only directory under `/var/lib/talos/<name>/`, then builds the cidata ISO with `user-data` and a `meta-data` carrying `local-hostname: <name>`.
 The base in `bootstrap/talos/machineconfig.yaml` becomes a strategic-merge patch: it keeps `machine.type`, `machine.install`, `machine.features`, and the `cluster` block, gains the network block from D4, and loses `machine.network.hostname`.
 The `--talos-version` value is the minor of `machine.install.image`, parsed from the same file, so the generator always targets the installed release regardless of which talosctl nixpkgs ships.
-The build check runs `gen secrets` into a throwaway bundle, the same `gen config`, and `validate --mode cloud`.
+`--talos-version` does not choose the Kubernetes version, though: `gen config` defaults that to its own binary's, and a 1.13 node rejected the 1.37 that talosctl 1.14 emits (found on the first boot).
+So `image.json` also records the Kubernetes version the pinned Talos release ships, read by `update-image` from that tag's source, and it is passed as `--kubernetes-version`.
+The hostname is set in the configuration, not by the config drive: the nocloud `meta-data` the seed writes was never read for it (the first guest's `platformmetadata` recorded no hostname, and it came up as its auto-generated name).
+`gen config` emits `HostnameConfig { auto: stable }`, and `auto` and `hostname` are exclusive, so the aspect deletes that document with one patch and adds one carrying only `hostname: <name>` with the next.
+The build check runs `gen secrets` into a throwaway bundle, the same `gen config`, `validate --mode cloud`, and assertions that the generated kubelet tag is that version and the `HostnameConfig` names the guest, since `validate` checks neither.
 
 **Why:** this is the one route that works (Context), and it yields the talosconfig as a by-product.
 Generating at activation is what keeps the PKI out of the store; the patch model keeps the hand-written half small and schema-valid on its own.
-Delivering the hostname through `meta-data` sidesteps the `HostnameConfig` conflict without pinning talosctl to a minor nixpkgs no longer ships.
+Replacing the generated `HostnameConfig` resolves its conflict with an explicit hostname without pinning talosctl to a minor nixpkgs no longer ships.
 
 **Alternatives:**
 
@@ -156,8 +165,9 @@ Delivering the hostname through `meta-data` sidesteps the `HostnameConfig` confl
 **Chosen:** `bootstrap/kubernetes/charts.json` records, per chart, the version, the fetch URL or OCI reference, and the output hash; `just bootstrap k8s update-charts` reads each HelmChart CR's `spec.{repo,chart,version}`, fetches, and rewrites the file.
 An HTTP chart's URL is constructed as `<repo>/<chart>-<version>.tgz` rather than looked up in the repository index: `helm repo index` publishes relative filenames, which Helm joins onto the repo base, and Cilium's index does exactly that (`urls: [cilium-1.19.5.tgz]`), so the construction yields the same URL Helm would resolve, without a second fetch.
 Should a future chart's repository publish absolute URLs pointing elsewhere, the fetch 404s and the build fails naming the chart, and the recipe gains an index lookup at that point.
-At build time the Talos aspect reads the CRs through `from-yaml`, fails if `charts.json` disagrees on a version, realises each chart as a fixed-output derivation (`fetchurl` for the HTTP tarball, a `helm pull`-based FOD for the OCI reference), merges `cilium-values.yaml` under `cilium-values.talos.yaml` with `lib.rbn.merge-deep`, and runs `helm template` for Cilium and the Flux operator in a `runCommand`, followed by kubeconform against the vendored schemas with missing CRD schemas ignored.
-The rendered Cilium, Flux operator, and FluxInstance (rendered with `dc-domain = <cluster>`) are store files; the inline-manifests patch that embeds them together with the `sops-age` Secret is a `sops.templates` entry whose content is built at evaluation with the age-key placeholder, so the one secret line is substituted at activation.
+At build time the render derivation reads each CR's `spec.version` with `yq` and fails if `charts.json` disagrees, naming `update-charts`, so the comparison costs no import-from-derivation; it realises each chart as a fixed-output derivation (`fetchurl` for the HTTP tarball, a `helm pull`-based FOD for the OCI reference), passes `cilium-values.yaml` and then `cilium-values.talos.yaml` as two `--values` files so Helm's own deep merge layers the overlay, and runs `helm template` for Cilium and for the Flux operator (with `--include-crds` and a `flux-system` Namespace, since `--create-namespace` is an install flag), followed by kubeconform against the vendored schemas with missing CRD schemas ignored.
+The rendered Cilium, Flux operator, and FluxInstance (rendered with `dc-domain = <cluster>`) are store files, and so is the inline-manifests patch that embeds them; the `sops-age` Secret is a `sops.templates` entry with the age-key placeholder, and the seed unit appends it to the patch with `yq` at activation.
+Embedding the store files in the template's content instead would read derivation outputs at evaluation.
 The overlay carries only `k8sServiceHost`, `k8sServicePort`, `cgroup.*`, and `securityContext.capabilities.*`.
 
 **Why:** Talos needs rendered manifests before a cluster exists, and build time is where a render is reproducible and checkable.
@@ -171,12 +181,18 @@ Reading the pins from the k3s CRs rather than restating them keeps "one place th
 - _Vendor the rendered manifests_ — reproducible without hashes, but hundreds of kilobytes of generated YAML in the tree that drift from the pins silently.
 - _Install the Cilium chart through Flux after bootstrap_ — Flux's pods need a CNI to schedule; and the da cluster deliberately keeps Cilium NixOS-managed rather than Flux-managed, which D7 preserves.
 
-### D7: Three oneshots per guest; apply is the Talos analogue of k3s re-reading its manifests
+### D7: Three units per guest; apply is the Talos analogue of k3s re-reading its manifests
 
-**Chosen:** `talos-seed-<name>` (after `nixvirt.service`, which is what defines the domain, and after the pool is imported and mounted): creates the guest's dataset with its reservation if absent (D13), creates the disk in it from the image if absent (`xz -dc | qemu-img convert -f raw -O qcow2`, then `qemu-img resize` to `disk-size`), generates the config and talosconfig, writes the ISO beside the disk, and `virsh start`s the domain, which NixVirt declares `active = false`.
+**Chosen:** `talos-seed-<name>` (after `nixvirt.service`, which is what defines the domain, and after the pool is imported and mounted): creates the guest's dataset with its reservation if absent (D13), creates the disk in it from the image if absent (`xz -dc | qemu-img convert -f raw -O qcow2`, then `qemu-img resize` to `disk-size`), generates the config and talosconfig, writes the ISO beside the disk, and `virsh start`s the domain unless it is already running.
+NixVirt declares the domain `active = null` and `restart = false`: `active = false` makes `nixvirt.service` destroy a running domain every time it runs, which any activation that changes a domain definition triggers, and `restart = null` would hard-reset the guest on a changed definition; with both, NixVirt never changes the guest's run state, and a changed definition takes effect on the guest's next restart.
 `talos-bootstrap-<name>` (after seed): `talosctl --talosconfig … -n <address> bootstrap`, retried until success or `AlreadyExists`.
 `talos-apply-<name>` (after bootstrap, `restartTriggers` on the rendered base, the overlay, the rendered seeds, and the sops template): `talosctl apply-config --file <user-data>`, then `talosctl kubeconfig` into a root-only path and `kubectl apply --server-side --force-conflicts` of the seed manifests and the age-key Secret.
 All three are `RemainAfterExit` and `wantedBy multi-user.target`, so a hypervisor reboot re-runs them and restarts the guest.
+The base sets libvirt's `onBoot = "ignore"` and `onShutdown = "shutdown"`: by default `libvirt-guests` suspends running guests at host shutdown and restores them at boot, which on the first reboot raced the seed unit's start ("Domain is already active") and would make a host reboot a RAM save and restore rather than a Talos shutdown and boot.
+The seed's start also tolerates losing that race to any other starter.
+Seed is a oneshot; bootstrap and apply are `Type = "simple"`, so activation never waits for the guest to answer.
+As oneshots they held the first deploys for as long as the guest was unhealthy, past deploy-rs's activation timeout, and magic rollback then reverts a host whose activation completes after the client has stopped waiting.
+Apply may run alongside bootstrap, since it waits for the apiserver's `readyz` before applying anything to the cluster.
 
 **Why:** the prototype had the first two but ordered seed after `libvirtd` rather than after `nixvirt`, which races the domain definition.
 The third is what the inline-manifests semantics demand: Talos applies seeds once, so the host must own re-application the way k3s owns its manifests directory, and that is also what makes a Cilium or Flux operator bump a NixOS deploy on both distributions.
@@ -184,12 +200,13 @@ The third is what the inline-manifests semantics demand: Talos applies seeds onc
 
 **Alternatives:**
 
-- _`active = true` and let NixVirt start the domain_ — simpler, but NixVirt would start the guest before the seed unit has written the ISO on first activation, and later activations would rewrite an ISO a running qemu holds open.
+- _`active = true` and let NixVirt start the domain_ — simpler, but NixVirt would start the guest before the seed unit has written the ISO on first activation.
+  The seed unit writes a new ISO and renames it over the old one, so a running qemu keeps the inode it opened.
 - _Fold apply into seed_ — one unit, but every reactivation would push a config and re-apply manifests even when nothing changed, which defeats "unchanged material leaves the guest alone".
 
 ### D8: Secrets live in the all-hosts tier, next to the Flux keys
 
-**Chosen:** the `talosctl gen secrets` bundle for a cluster lives in `secrets/secrets.sops.yaml` under `kubernetes/talos/<cluster>/secrets`, declared through `lib.rbn.get-secret'` with mode `0400`; the Flux age key is the existing `kubernetes/flux/<cluster>/age-key` in the same file.
+**Chosen:** the `talosctl gen secrets` bundle for a cluster lives in `secrets/secrets.sops.yaml` under `kubernetes/talos/<cluster>/secrets` as one YAML string, because sops-nix delivers only string leaves and rejects a map at activation, declared through `lib.rbn.get-secret'` with mode `0400`; the Flux age key is the existing `kubernetes/flux/<cluster>/age-key` in the same file.
 `.sops.yaml` registers `waypoints-flux` and the `kubernetes/clusters/waypoints\.so/.*\.sops\.yaml` rule with `john`, `lab`, and that key.
 
 **Why:** the bundle is the cluster's root of trust, and the cluster is not a property of one hypervisor; the per-host sops files would tie it to `da-vcx-1`.
@@ -337,6 +354,6 @@ The secrets and the cluster tree are kept until the dataset is destroyed, which 
 ## Open Questions
 
 - **Whether `apply-config` on first activation is a no-op** — the config the guest booted with and the one apply pushes are identical by construction; confirm it reports no change rather than rebooting.
-- **What NixVirt's generator can express for the minimal domain** — whether it renders a serial console, and whether a definition can suppress the USB controller and memory balloon libvirt adds on its own.
-  Read the generator when writing the definition; what it cannot express stays as libvirt's default and is recorded from the live XML.
+- **What libvirt still adds to the minimal domain** — NixVirt's generator renders the serial console and expresses `model = "none"` for the USB controller and the memory balloon, so the definition suppresses both.
+  It has no element for q35's implicit PS/2 devices; record what the live XML shows.
 - **Whether libvirt's DAC driver re-owns the read-only config drive** the way it does the disk — the spec's ownership scenario assumes so; if it leaves the drive as root's, the seed unit gives it to the qemu account itself.

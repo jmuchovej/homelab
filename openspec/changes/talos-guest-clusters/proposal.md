@@ -36,14 +36,14 @@ This is the per-distribution split that `bootstrap/AGENTS.md` said to make only 
 `virtualisation.libvirtd.package` and the emulator path baked into every domain XML default to NixVirt's libvirt 10.9 and qemu 9.1, while this flake's nixpkgs ships 12.7 and 11.1.
 The base aspect sets both explicitly, so the hypervisor runs one libvirt and one qemu.
 
-A seventh finding is a tooling detail with a one-line fix: the talosctl in nixpkgs is 1.14 and emits a `HostnameConfig` document whose `auto` mode conflicts with `machine.network.hostname` in the base, so the hostname moves to the nocloud `meta-data` the seed already writes.
+A seventh finding is a tooling detail with a one-line fix: the talosctl in nixpkgs is 1.14 and emits a `HostnameConfig` document whose `auto` mode conflicts with `machine.network.hostname` in the base, so the aspect replaces that document with one that carries the guest's hostname.
 
 ## What Changes
 
 - **New `<rbn/system/virtualization/libvirt>`**, the shared base: the NixVirt import, `virtualisation.libvirt.enable`, libvirt and qemu pinned to this flake's nixpkgs, qemu running as libvirt's unprivileged account instead of root, the operator group, and host-schema options naming the hypervisor's physical uplink and the ZFS dataset that holds guest images.
   `<rbn/system/virtualization/win11>` includes it and drops its own import; nothing else about the Windows aspect changes, and it is not re-verified under unprivileged qemu (Risks).
 - **`<rbn/system/virtualization/talos>` becomes a plain aspect over host data.**
-  A host declares `talos.guests.<cluster> = { address, vlan, vcpus, memory, disk-size, … }` in its `den.hosts` half and includes the aspect once; the aspect derives each guest's name, UUID, and MAC from the cluster name, declares the VLAN sub-interface on the uplink, and renders one domain, one sops secret, one build check, and three oneshots per guest: seed (`gen config` with the PKI from sops, the cidata ISO, the disk from the nocloud image in a dataset reserved to the disk's full size), bootstrap (etcd, once), and apply (configuration and seed manifests, on change).
+  A host declares `talos.guests.<cluster> = { address, vlan, vcpus, memory, disk-size, … }` in its `den.hosts` half and includes the aspect once; the aspect derives each guest's name, UUID, and MAC from the cluster name, declares the VLAN sub-interface on the uplink, and renders one domain, one sops secret, one build check, and three units per guest: seed (`gen config` with the PKI from sops, the cidata ISO, the disk from the nocloud image in a dataset reserved to the disk's full size), bootstrap (etcd, once), and apply (configuration and seed manifests, on change).
   The domain is written out in full instead of taken from NixVirt's Linux template, and carries only a disk, the config drive, one network interface, a serial console, and an entropy source.
   The functor, the `machineconfig patch` flow, and its build check are removed.
 - **The bootstrap seam grows its Talos half.**
@@ -71,7 +71,7 @@ A seventh finding is a tooling detail with a one-line fix: the talosctl in nixpk
 
 ### Modified Capabilities
 
-- `bootstrap`: the "Talos machine-config base" requirement changes from a merge-with-PKI model to a `gen config` patch with the hostname delivered by the config drive, public resolvers as nameservers, and the image pinned with a hash; the "Kubernetes cluster seeds from NixOS until Flux syncs" requirement gains the Talos values overlay and the chart-hash ratchet; the "Root just entry point" requirement's recipe lists gain the image and chart refreshes.
+- `bootstrap`: the "Talos machine-config base" requirement changes from a merge-with-PKI model to a `gen config` patch with the hostname set by a replacement `HostnameConfig` document, public resolvers as nameservers, and the image pinned with a hash; the "Kubernetes cluster seeds from NixOS until Flux syncs" requirement gains the Talos values overlay and the chart-hash ratchet; the "Root just entry point" requirement's recipe lists gain the image and chart refreshes.
 
 ## Impact
 
