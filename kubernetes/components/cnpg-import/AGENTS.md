@@ -18,7 +18,7 @@ The import dumps as the app's own role (it owns its DB — no superuser crosses 
    ```bash
    sudo -u postgres psql -c "ALTER ROLE authentik PASSWORD '<1P postgres/password>';"
    # repeat per app as each migrates, e.g.:
-   # sudo -u postgres psql -c "ALTER ROLE hash PASSWORD '<same value>';"
+   # sudo -u postgres psql -c "ALTER ROLE hass PASSWORD '<same value>';"
    ```
 
 2. Network access (already in `modules/services/postgres.nix`): a blanket pg_hba — `host all all 10.244.0.0/16 scram-sha-256` — so NO per-app lines are needed; scram is the gate, and roles without a password set can't authenticate at all.
