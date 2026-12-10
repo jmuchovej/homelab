@@ -1,10 +1,4 @@
-{
-  __findFile,
-  inputs,
-  lib,
-  ...
-}:
-{
+{ __findFile, ... }: {
   rbn.programs._.editors = {
     _.zed = {
       includes = [
@@ -133,6 +127,12 @@
 
       macos = _: {
         homebrew.casks = [ "zed-delta" ];
+      };
+
+      hm = _: {
+        programs.git.ignores = [
+          ".delta/"
+        ];
       };
     };
   };

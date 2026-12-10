@@ -43,34 +43,8 @@
         pkgs,
         ...
       }:
-      let
-        inherit (lib) getExe mapAttrsToList;
-
-        dump-forge = key: val: "  ${builtins.toJSON key}: ${builtins.toJSON val}";
-        ## Both the shorthand and the real clone host key the same directory,
-        ## so the helper and git's `insteadOf` cannot disagree.
-        dump-forges = dir: forge: ''
-          ${dump-forge forge.short dir},
-          ${dump-forge forge.host dir},
-        '';
-
-        jj-clone-src = builtins.readFile ./jj-clone.nu;
-        jj-clone-script = lib.replaceString "const FORGES = {} # @@forge-dirs@@" ''
-          const FORGES = {
-            ${lib.trim (lib.concatStrings (mapAttrsToList dump-forges user.forges))}
-          }
-        '' jj-clone-src;
-        ## `writeNuBin` has no checker of its own; `nu-check --debug` turns a
-        ## parse error into a failed build, as `ai-tools/_lib.nix` does.
-        jj-clone = pkgs.writers.writeNuBin "jj-clone-forge" {
-          check = pkgs.writeShellScript "nu-check" ''
-            ${getExe pkgs.nushell} --no-config-file --commands "if not (nu-check --debug '$1') { exit 1 }"
-          '';
-        } jj-clone-script;
-      in
       {
         home.packages = [
-          jj-clone
           pkgs.watchman
         ];
 
@@ -125,7 +99,6 @@
               watchman.register-snapshot-trigger = true;
             };
             aliases = with lib.rbn; {
-              clone = argv "util exec -- ${getExe jj-clone}";
               sq = argv "squash";
 
               rebase-trunk = argv "rebase -b @ -d trunk()";
@@ -220,7 +193,7 @@
                   ui.paginate = "never";
                 }
               ]
-              ++ mapAttrsToList mk-forge-scope user.forges;
+              ++ lib.mapAttrsToList mk-forge-scope user.forges;
           };
         };
 

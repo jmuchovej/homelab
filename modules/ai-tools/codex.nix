@@ -15,11 +15,12 @@
         <rbn/programs/ai-tools/codegraph>
       ];
 
-      hm = { pkgs, ... }: {
+      hm = { config, pkgs, ... }: {
         programs.codex = {
           enable = true;
           package = pkgs.llm-agents.codex;
           context = ./_system-prompt.md;
+          settings.shell_environment_policy.set = config.rbn.ai-tools.env;
         };
       };
     };

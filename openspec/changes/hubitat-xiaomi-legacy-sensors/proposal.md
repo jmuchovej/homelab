@@ -1,6 +1,6 @@
 ## Why
 
-Four old-generation Xiaomi sensors sit on Hubitat's built-in drivers: an Aqara WSDCGQ11LM temperature/humidity/pressure sensor (`lumi.weather`, device 28) and three Aqara MCCGQ11LM door/window sensors (`lumi.sensor_magnet.aq2`, devices 26, 27, 33).
+Four old-generation Xiaomi sensors sit on Hubitat's built-in drivers: an Aqara WSDCGQ11LM temperature/humidity/pressure sensor (`lumi.weather`, device 28) and three Aqara MCCGQ11LM door/window sensors (`lumi.sensor_magnet.aq2`, devices 26, 27, 61).
 The weather sensor went silent on 2026-08-29 with a dead CR2032 and was revived on 2026-10-06; the built-in driver had reported the low battery and Home Assistant showed it, so the delay was a deferred chore, not an invisible failure.
 What the built-in driver cannot say is that the device has stopped checking in at all: a low battery and a device that is gone are different facts, and only the second one covers a drop-off, a dead parent router, or a cell that dies without a low reading first.
 The `rbn` libraries already carry the health-status machinery that turns silence into an `offline` state, but they cannot run these devices today: the Xiaomi `0xFF01` struct that carries their battery voltage falls through `common`'s Basic-cluster parser as unknown, cluster `0x0403` (pressure) is absent from `ClustersMap`, and there is no temperature or humidity library in the fork at all.

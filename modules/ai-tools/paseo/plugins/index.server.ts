@@ -8,16 +8,13 @@ import { jjCommit, jjDescribe, jjSplit, jjSquash } from "./server/agent-tools";
 import { alignWorkspace, createWorkspace, forgetWorkspace, setupWorkspace } from "./server/hooks";
 import { createJJClient } from "./server/utils";
 
-// STAGED: the released 0.14.0 SDK still has only `before`/`on`; `addHook` with
-// `workspace.create.before` / `workspace.create.after` / `workspace.archive.after`
-// landed on main after the tag (paseo #8081). Switch once a release ships it.
 export default function contribute(server: PluginServerContext) {
   const disposers = [
-    server.before("workspace.create", createWorkspace),
-    server.on("workspace.created", setupWorkspace),
-    server.on("workspace.archived", forgetWorkspace),
-    server.before("agent.session_open", attachCommitTools),
-    server.on("agent.turn_ended", alignWorkspace),
+    server.addHook("workspace.create.before", createWorkspace),
+    server.addHook("workspace.create.after", setupWorkspace),
+    server.addHook("workspace.archive.after", forgetWorkspace),
+    server.addHook("agent.open.before", attachCommitTools),
+    server.addHook("agent.turn.after", alignWorkspace),
   ];
   return () => {
     for (const dispose of disposers) dispose();

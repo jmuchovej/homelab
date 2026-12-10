@@ -107,6 +107,12 @@ in
           );
         };
 
+        options.rbn.ai-tools.env = mkOption {
+          type = types.attrsOf types.str;
+          default = { };
+          description = "Environment for every agent harness's shell tool; each harness aspect renders it into its own mechanism.";
+        };
+
         config.mcp-servers.settings.servers = lib.mapAttrs (
           _: server:
           {
@@ -166,6 +172,7 @@ in
       # keep-sorted end
 
       home.packages = with pkgs.llm-agents; [
+        funes
         openspec
         openspecui
       ];

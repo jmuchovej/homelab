@@ -4,7 +4,9 @@
   "private": true,
   "files": [
     "paseo-plugin.json",
+    "index.client.tsx",
     "index.server.ts",
+    "client/",
     "server/"
   ],
   "scripts": {
@@ -24,6 +26,9 @@
     "@getpaseo/protocol": "catalog:",
     "@types/fs-extra": "catalog:",
     "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "react": "catalog:",
+    "react-native": "catalog:",
     "typescript": "catalog:",
     "zod": "catalog:"
   }

@@ -1,6 +1,6 @@
-#:tombi toml-version = "v1.1.0"
 #:schema https://www.schemastore.org/treefmt.json
 
+tree-root-file          = "topology.toml"
 allow-missing-formatter = false
 on-unmatched            = "info"
 verbose                 = 1
@@ -32,8 +32,16 @@ excludes                = [
   includes = [ "*.nix" ]
   priority = 3
 
-# Formatters sharing a file type get distinct priorities: equal priorities run
-# concurrently on the same file and treefmt then reports "file has changed".
+[formatter.nixf-diagnose]
+  command  = "nixf-diagnose"
+  options  = [
+    "--auto-fix",
+    "--ignore=sema-unused-def-lambda-noarg-formal",
+    "--ignore=sema-primop-overridden",               # silence `__findFile` overrides
+    "--ignore=sema-def-not-used",
+  ]
+  includes = [ "*.nix" ]
+
 [formatter.keep-sorted]
   command  = "keep-sorted"
   includes = [ "*" ]
@@ -63,7 +71,7 @@ excludes                = [
 
 [formatter.oxfmt]
   command  = "oxfmt"
-  options  = [ "-c", ".config/oxfmtrc.jsonc" ]
+  options  = [ "-c", ".config/oxfmt.config.ts" ]
   excludes = [ "*.mdc" ]
   includes = [
     "*.{css,scss}",
@@ -120,9 +128,9 @@ excludes                = [
   options  = [ "fmt" ]
   includes = [ "*.tf", "*.tofu" ]
 
-[formatter.shfmt]
-  command  = "shfmt"
-  includes = [ "*.sh" ]
+  # [formatter.shfmt]
+  #   command  = "shfmt"
+  #   includes = [ "*.sh" ]
 
 [formatter.groovy]
   command  = "npm-groovy-lint"

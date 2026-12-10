@@ -269,7 +269,7 @@
   "hover_popover_sticky": true,
   "indent_list_on_tab": true,
   "language_detection": true,
-  "language_servers": ["..."],
+  "language_servers": ["!tailwindcss-language-server", "!eslint", "..."],
   "line_ending": "enforce_lf",
   "scan_symlinks": "always",
   "reveal_if_open": true,
@@ -483,7 +483,7 @@
     "center_on_match": true,
     "include_ignored": true,
     "search_on_type": true,
-    "whole_word": true
+    "whole_word": false
   },
   "session": {
     "restore_unsaved_buffers": true,

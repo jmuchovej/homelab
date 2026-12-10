@@ -50,6 +50,11 @@ let
       short = "mit";
       email = "muchovej@mit.edu";
     };
+    "huggingface.co" = {
+      host = "huggingface.co";
+      short = "hf";
+      email = "huggingface.fgj6l@simplelogin.com";
+    };
   };
 in
 {
@@ -85,6 +90,7 @@ in
         <rbn/suite/common>
         <rbn/suite/development>
 
+        <rbn/programs/scripts>
         <rbn/programs/terminal/bacon>
         <rbn/programs/terminal/topgrade>
 
@@ -117,15 +123,22 @@ in
         <rbn/programs/development/toolchains/tauri>
         <rbn/programs/development/toolchains/android>
         <rbn/programs/development/toolchains/apple>
+        <rbn/programs/development/toolchains/ml>
         <rbn/programs/development/languages/opentofu>
 
         (when-desktop "waypoints" <rbn/programs/documents/waypoints>)
 
         <rbn/services/ssh-agent>
+
         <rbn/programs/ai-tools>
-        <rbn/programs/ai-tools/gemini>
-        <rbn/programs/ai-tools/claude>
         <rbn/programs/ai-tools/mcp>
+        # keep-sorted start
+        <rbn/programs/ai-tools/claude>
+        <rbn/programs/ai-tools/codex>
+        <rbn/programs/ai-tools/copilot>
+        <rbn/programs/ai-tools/gemini>
+        <rbn/programs/ai-tools/opencode>
+        # keep-sorted end
       ];
 
     hm = _: {
@@ -168,10 +181,11 @@ in
         <rbn/programs/social/zoom>
         <rbn/programs/social/zulip>
         <rbn/programs/media/ferium>
+        <rbn/programs/media/spotify>
         <rbn/programs/desktop/openconnect>
         <rbn/programs/desktop/setapp>
-        <rbn/programs/toolchains/api/bruno>
-        <rbn/programs/toolchains/api/postman>
+        <rbn/programs/development/toolchains/api/bruno>
+        <rbn/programs/development/toolchains/api/postman>
 
         <rbn/programs/desktop/utils/alt-tab>
         <rbn/programs/desktop/utils/appcleaner>

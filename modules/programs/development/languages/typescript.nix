@@ -41,7 +41,10 @@
         };
       };
 
-      home.packages = [ pkgs.deno ];
+      home.packages = [
+        pkgs.deno
+        pkgs.nodejs
+      ];
 
       programs.vscode = {
         profiles.default.extensions = with pkgs.open-vsx; [

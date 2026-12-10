@@ -4,11 +4,10 @@
       <rbn/programs/development/languages/swift>
     ];
 
-    macos = {
-      homebrew.brews = [
-        "cocoapods"
-        "xcodegen"
-        "xcodes"
+    hm-macos = { pkgs, ... }: {
+      home.packages = with pkgs; [
+        xcodegen
+        xcodes
       ];
     };
   };

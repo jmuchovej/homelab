@@ -24,9 +24,11 @@
         {
           # Gemini CLI loads ~/.gemini/.env into its process environment, so the
           # shell tool's subprocesses inherit it. Same intent as Claude's env.
-          home.file.".gemini/.env".text = ''
-            NO_COLOR=1
-          '';
+          home.file.".gemini/.env".text = lib.concatLines (
+            lib.mapAttrsToList (name: value: "${name}=${builtins.toJSON value}") (
+              { NO_COLOR = "1"; } // config.rbn.ai-tools.env
+            )
+          );
 
           programs.antigravity-cli = {
             enable = true;

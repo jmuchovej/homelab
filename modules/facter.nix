@@ -11,5 +11,4 @@
       hardware.facter.reportPath = facterReportPath;
     };
   };
-
 }

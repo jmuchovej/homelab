@@ -38,7 +38,9 @@ resource "authentik_group" "home" {
   name = "home"
   users = compact([
     try(authentik_user.u["ypah-xuuk"].id, null),
-    try(authentik_user.u["mxqk-hhtv"].id, null),
+    try(authentik_user.u["ggms-eksu"].id, null),
+    try(authentik_user.u["gasm-egbe"].id, null),
+    try(authentik_user.u["floe-rlfn"].id, null),
   ])
 }
 

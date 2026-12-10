@@ -3,10 +3,13 @@
     {
       config,
       inputs',
+      lib,
       pkgs,
       ...
     }:
     let
+      formatting = import ./_formatter.nix { inherit lib pkgs self; };
+
       # Bundle system CA certs with homelab CA for SSL trust
       caBundle =
         let
@@ -36,8 +39,10 @@
       openspec = inputs'.llm-agents.packages.openspec;
     in
     {
+      formatter = formatting.treefmt;
+      checks.treefmt = formatting.check;
+
       devShells.default = pkgs.mkShell {
-        inputsFrom = [ config.devShells.formatting ];
         packages = with pkgs; [
           # Nix workflows
           nh
@@ -52,7 +57,9 @@
           jujutsu
           just
 
-          # Pre-commit (formatters come from devShells.formatting)
+          formatting.treefmt
+
+          # Pre-commit
           prek
           zizmor
 

@@ -3,6 +3,7 @@
     includes = [
       <rbn/programs/development/data/toml>
       (den.provides.insecure [
+        "julia-bin-1.10.14"
         "julia-bin-1.10.12"
         "julia-bin-1.11.9"
       ])

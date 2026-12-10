@@ -28,10 +28,45 @@ regen:
 [script]
 update *ARGS: regen
     cd {{ root }}
-    nix flake update . {{ ARGS }}
+    nix flake update {{ ARGS }}
 
 [script]
 deploy host="all" *ARGS:
     cd {{ root }}
     deploy {{ root }}{{ if host != "all" { "#" + host } else { '' } }} {{ ARGS }}
 
+# Check that nix-daemon still holds Full Disk Access (macOS GC of .app bundles)
+#
+# macOS App Management blocks chmod/unlink on signed `.app` bundles for any
+# process without an FDA grant — root included — so without one the weekly
+# `org.nixos.nix-gc` job silently deletes nothing. The grant is keyed to the
+# daemon's *store path*, so a lix bump revokes it. Reading TCC.db itself needs
+# FDA, so this only works from a terminal that has it (Ghostty, Terminal).
+[macos]
+[script]
+gc:
+    plist=/Library/LaunchDaemons/org.nixos.nix-daemon.plist
+    tcc="/Library/Application Support/com.apple.TCC/TCC.db"
+    query="select client from access where service='kTCCServiceSystemPolicyAllFiles'"
+
+    daemon="$(rg -o -m1 '/nix/store/\S+/bin/nix-daemon' "$plist" || true)"
+    [ -n "$daemon" ] || { echo "!! no nix-daemon path in $plist" >&2; exit 1; }
+
+    allowed="$(/usr/bin/sqlite3 "$tcc" "$query and auth_value = 2;")" \
+      || { echo "!! cannot read TCC.db — give this terminal Full Disk Access" >&2; exit 1; }
+
+    if grep -qxF "$daemon" <<<"$allowed"; then
+      echo ">> ok: $daemon holds Full Disk Access"
+    else
+      echo "!! GC of .app bundles is broken — no FDA grant for:" >&2
+      echo "     $daemon" >&2
+      echo "   add it: System Settings > Privacy & Security > Full Disk Access," >&2
+      echo "   '+', then Cmd-Shift-G and paste that path (Finder won't browse /nix)," >&2
+      echo "   then: sudo launchctl kickstart -k system/org.nixos.nix-daemon" >&2
+    fi
+
+    # Grants and denials both pin a store path, so both accumulate across lix
+    # bumps. Dead rows are harmless but make the FDA pane unreadable.
+    stale="$(/usr/bin/sqlite3 "$tcc" "$query and client like '/nix/store/%';" \
+      | while read -r p; do [ -e "$p" ] || echo "$p"; done | wc -l | tr -d ' ')"
+      [ "$stale" = 0 ] || echo ">> $stale dead /nix/store row(s) in the FDA pane — worth pruning"
