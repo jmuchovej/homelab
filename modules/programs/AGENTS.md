@@ -41,6 +41,16 @@ Current categories: `browsers/`, `desktop/`, `development/` (language toolchains
   `dock.source` names where the app is **launched from**, which is not always where the aspect installs it: an app that relocates itself into `/Applications` on first launch (1Password does, and refuses to run anywhere else) is `root-apps` however it was installed.
   Which group an app sits in, and in what order, is the user's call — see `users/AGENTS.md`.
 - Per-user identity (git user.name etc.) currently lives inline in program aspects — acceptable while there's effectively one human user; revisit if that changes.
+- **Zed's settings, keymap, and tasks are data files** (`editors/zed-{settings,keybinds,tasks}.json`), read by `lib.importJSON` in `editors/zed.nix`.
+  They must stay strict JSON — no comments, no trailing commas — because `builtins.fromJSON` rejects both; `.zed/settings.json` maps them to Zed's schemas as JSON (not JSONC) so the editor flags either.
+  `zed.nix` owns only the font keys; repeating one in the JSON fails the merge.
+  Per-language `languages`/`lsp`/`file_types` entries stay in their `development/` aspects.
+  `load_direnv = "shell_hook"` and `terminal.detect_venv = "off"` go together: direnv (running devenv) supplies the environment and the devshell LSPs, so Zed must not activate venvs itself.
+- **Agent shells get direnv's and devenv's warnings and errors, not their status chatter.**
+  `terminal/direnv.nix` adds `DIRENV_LOG_FORMAT = ""` to `rbn.ai-tools.env`, which silences direnv's status lines (`loading`, `export`, `using flake`) for agents only; direnv's own errors and its "taking a while" warning go through its error logger, which ignores the format.
+  nix-direnv sends its warnings through `log_status` as well, including the fallback to the previous environment after a failed devShell evaluation, so `programs.direnv.stdlib` (written to `direnvrc`, which direnv sources after `lib/*.sh`) redefines `_nix_direnv_warning` to log through `log_error` whenever the format is set but empty.
+  The override keys on the empty format, not on agents, so interactive shells keep every line.
+  devenv needs nothing: it detects coding agents itself (`is_ai_agent`, which `DEVENV_NO_AI_AGENT` disables) and drops to warn level, which makes an agent's `devenv shell -q` redundant.
 - **Repo-authored scripts are not aspects.**
   Each is `_scripts/<name>.nu`, installed as `<name>` by `scripts.nix` (`<rbn/programs/scripts>`) through `lib.rbn.mk-nu-script`, and whatever else a script needs (a jj alias, a data file) is wired in that same file.
   `jj-clone` reads its forge table at run time from `~/.config/rbn/forges.toml`, which `scripts.nix` renders from `user.forges`, the table that also drives jj's email scopes and git's `insteadOf`.
