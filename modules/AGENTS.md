@@ -37,7 +37,7 @@ Each directory's own `AGENTS.md` carries its conventions: the shape of a service
 `suites.nix` is the one top-level _aspect_ file: every `rbn.suite._.<name>` lives there.
 
 `classes/` is not a directory of aspects either.
-It holds den-level customisation: class aliases and routes (`aliases.nix`), named policies (`policies.nix`), and behaviours keyed off host/user schema rather than included by name (`roles.nix`, `persistence.nix`, `desktop.nix`).
+It holds den-level customisation: class aliases and routes (`aliases.nix`), named policies (`policies.nix`), and behaviours keyed off host/user schema rather than included by name (`roles.nix`, `persistence.nix`).
 
 ## Repo design decisions (not den behaviour)
 

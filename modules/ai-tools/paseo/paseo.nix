@@ -1,4 +1,9 @@
-{ __findFile, lib, ... }:
+{
+  __findFile,
+  lib,
+  rbn-policies,
+  ...
+}:
 let
   # The jj spellings that write a description; under paseo the plugin's agent
   # tools replace them. `new` writes one only when given a message.
@@ -28,19 +33,22 @@ let
 in
 {
   rbn.programs._.ai-tools._.paseo = {
-    dock.key = "Paseo";
-    dock.source = "brew";
+    includes = [
+      (rbn-policies.when-desktop "paseo" <rbn/programs/ai-tools/paseo/desktop>)
+    ];
 
-    # paseo-desktop's bundled electron
-    # includes = [ (den.batteries.insecure [ "electron-42.11.18" ]) ];
+    _.desktop = {
+      dock.key = "Paseo";
+      dock.source = "brew";
 
-    hm-linux = { pkgs, ... }: {
       # `llm-agents` doesn't mark it as supported on macOS 🥲
-      # home.packages = [ pkgs.llm-agents.paseo-desktop ];
-    };
+      hm-linux = { pkgs, ... }: {
+        home.packages = [ pkgs.llm-agents.paseo-desktop ];
+      };
 
-    macos = _: {
-      homebrew.casks = [ "paseo" ];
+      macos = _: {
+        homebrew.casks = [ "paseo" ];
+      };
     };
 
     # Every harness paseo runs denies the shell spellings, in its own syntax.
