@@ -50,6 +50,11 @@ let
       short = "mit";
       email = "muchovej@mit.edu";
     };
+    "huggingface.co" = {
+      host = "huggingface.co";
+      short = "hf";
+      email = "huggingface.fgj6l@simplelogin.com";
+    };
   };
 in
 {
