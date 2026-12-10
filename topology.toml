@@ -9,6 +9,8 @@ listen-port = 51820
 
 [macs]
   "UGreen CM199" = "c8:a3:62:10:4f:76"
+  "Bambu P1S"    = "24:58:7c:d7:86:38"
+  "Apple TV"     = "C0:95:6D:81:AB:65"
 
 [subnets]
   da      = "10.42.32.0/24"

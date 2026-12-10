@@ -6,15 +6,15 @@ Authorities (CAs) and wildcard certificates for local .lab domains. Each datacen
 should have its own CA to allow independent rotation and management.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Annotated
 
 import typer
 from cryptography import x509
 from rich.panel import Panel
 from rich.table import Table
 from typer import Argument, Option, Typer
-from typing_extensions import Annotated
 
 from homelab.tools import (
     console,
@@ -45,7 +45,7 @@ def generate(
     domain_suffix: Annotated[
         str, Option("-d", "--domain-suffix", help="Domain suffix for certificates")
     ] = "lab",
-    t1: Annotated[datetime, Option("-s", "--start-date")] = datetime.now(timezone.utc),
+    t1: Annotated[datetime | None, Option("-s", "--start-date")] = None,
     ca_validity: Annotated[int, Option(help="CA certificate validity in days")] = 365
     * 10,
     cert_validity: Annotated[
@@ -92,6 +92,7 @@ def generate(
     """
     # Determine paths
 
+    t1 = datetime.now(UTC) if t1 is None else t1
     ca_dir = output_dir if output_dir else (_dir() / datacenter)
 
     here = Path().cwd()
@@ -283,7 +284,7 @@ def verify(
     display_certificate_info(wildcard_cert, "Wildcard Certificate")
 
     # Check expiration
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     ca_days_left = (ca_cert.not_valid_after - now).days
     wildcard_days_left = (wildcard_cert.not_valid_after - now).days
 

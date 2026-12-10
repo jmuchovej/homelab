@@ -1,4 +1,3 @@
-# ruff: noqa: E402
 from rich.console import Console
 
 console = Console()
@@ -11,10 +10,10 @@ from homelab.tools._misc import (
 )
 
 __all__ = [
-    "display_certificate_info",
     "discover_datacenters_systems",
-    "root_dir",
-    "gen_key",
+    "display_certificate_info",
     "gen_cert_auth",
     "gen_cert_child",
+    "gen_key",
+    "root_dir",
 ]

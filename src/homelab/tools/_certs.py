@@ -1,5 +1,5 @@
 import itertools
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from cryptography import x509
@@ -127,7 +127,7 @@ def _builder(
 def gen_cert_auth(
     priv_key: RSAPrivateKey,
     datacenter: str,
-    t1: datetime = datetime.now(timezone.utc),
+    t1: datetime | None = None,
     duration: int = 365 * 10,
 ) -> Certificate:
     """
@@ -150,6 +150,7 @@ def gen_cert_auth(
         Self-signed CA certificate.
     """
 
+    t1 = datetime.now(UTC) if t1 is None else t1
     attrs = _attrs(f"Rebellion {datacenter.upper()} CA")
     subject = issuer = x509.Name(attrs)
 
@@ -184,7 +185,7 @@ def gen_cert_child(
     datacenter: str,
     name: str,
     suffix: str = "lab",
-    t1: datetime = datetime.now(timezone.utc),
+    t1: datetime | None = None,
     duration: int = round(365 * 2.25),
 ) -> Certificate:
     """
@@ -215,6 +216,7 @@ def gen_cert_child(
         Wildcard certificate signed by CA.
     """
 
+    t1 = datetime.now(UTC) if t1 is None else t1
     attrs = _attrs(name)
     subject = x509.Name(attrs)
 

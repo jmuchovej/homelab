@@ -1,0 +1,7 @@
+[
+  {
+    "label": "Docs",
+    "command": "direnv exec . just docs::dev",
+    "cwd": "$ZED_WORKTREE_ROOT"
+  }
+]
