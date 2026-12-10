@@ -28,6 +28,7 @@ The NixOS `FluxInstance` (`modules/services/kubernetes/kubernetes.nix`) syncs `c
 
 `waypoints.so` is a Talos guest cluster: a VM a NixOS hypervisor declares in `talos.guests` host data (`modules/system/AGENTS.md`), not a k3s host.
 Its Cilium, Flux operator, FluxInstance, and `sops-age` Secret arrive as inline manifests from the hypervisor's seed, rendered from `bootstrap/kubernetes/` like the k3s seeds, and its context name is the domain's first label (`waypoints`).
+Its `.sops.yaml` recipient is `waypoints-flux`, with a creation rule for `kubernetes/clusters/waypoints\.so/` encrypting to `john`, `lab`, and that key; Flux decryption itself (`cluster-config.ks.yaml`, `config/`) is not enabled yet.
 
 A guest cluster is the public, breachable tier, so its tree keeps it from consuming anything of the homelab's:
 

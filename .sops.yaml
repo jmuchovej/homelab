@@ -9,6 +9,7 @@ keys:
   - &en-t65-1 age1wjdz5ds294c3erq5f5ulrkmuntasfmngjhaknacxc8d3na8lwenstcvua2
   - &da-flux age1lklatlu5ce38ra73u3d4el079xh8ltnphkws22xhnr3sgf4mnujsgv7jgv
   - &en-flux age1k3qx2cy4662hpe4g6038a8f5fguzum8mk5rhvgszqq3j0yt923tqsue8z9
+  - &waypoints-flux age12sq9vcngn86s4y8kgva9fm7hdyzuwel26ql5f7a3cp6ppzd2edqsnw6hap
 creation_rules:
   - path_regex: "secrets/root\\.sops\\.yaml$"
     key_groups:
@@ -58,6 +59,10 @@ creation_rules:
     encrypted_regex: ^(data|stringData)$
     key_groups:
       - age: [*john, *lab, *en-flux]
+  - path_regex: "kubernetes/clusters/waypoints\\.so/.*\\.sops\\.yaml$"
+    encrypted_regex: ^(data|stringData)$
+    key_groups:
+      - age: [*john, *lab, *waypoints-flux]
 
 stores:
   yaml:
