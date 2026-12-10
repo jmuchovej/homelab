@@ -26,6 +26,24 @@ One file per harness, each defining `rbn.programs._.ai-tools._.<harness>` with `
 
 `ai-tools.nix` also carries the `flake-file.inputs` declarations, the `flake.overlays.llm-agents` declaration beside its input (applied centrally by `modules/overlays.nix`), and the class-level `den.default.homeManager.imports` for `mcp-servers` — den does not honour `imports` on an aspect, so that module has to be imported at class level for its options to exist.
 
+### Conditional MCP servers
+
+`rbn.mcp-servers.conditional-servers.<name> = { markers, probe, command, args, env }` (declared in `ai-tools.nix` on `den.default.homeManager`, so it exists wherever `mcp-servers` does) renders a stdio server that runs `conditional-mcp.nu`.
+It execs `command` when any of `markers` exists in the cwd or any ancestor, or when `probe` (a nushell expression, run in a fresh `nu` in the cwd) evaluates to `true`; otherwise it answers as an MCP server with no capabilities, so the harness lists an empty server instead of a failed connection.
+Markers are checked first, so a probe costs a process only when no marker matched.
+A marker may be a relative path (`src-tauri/Tauri.toml`), which also matches from inside that subdirectory because the walk reaches its parent.
+The ancestor walk is unbounded, matching devenv's own root discovery, not `hooks/lib/toolchain.nu`, which stops at the repo boundary.
+Use a probe when the tool itself decides eligibility: mise lists its global config in every tree, so its probe asks `mise config ls` for a config outside the global and system directories.
+The gate is evaluated once, at server spawn: a marker created mid-session needs a reconnect.
+
+### Shared agent environment
+
+`rbn.ai-tools.env` (an `attrsOf str`, declared beside `rbn.mcp-servers` on `den.default.homeManager`, so any aspect can set it whether or not the host has a harness) is the environment every harness's shell tool should see.
+The aspect that owns a tool sets its variables here (`direnv.nix` sets `DIRENV_LOG_FORMAT`), and each harness aspect renders the set into its own mechanism: Claude merges it into `settings.env`, Codex into `shell_environment_policy.set`, and Antigravity and Copilot into the `.env` files they load (`~/.gemini/.env`, `copilot/.env`).
+`.env` values are written JSON-quoted, so an empty value stays a set-but-empty variable rather than depending on how each loader reads a bare `KEY=`.
+OpenCode is not rendered: its config schema has no environment for the shell tool (its `env` fields belong to providers, LSPs, and MCP servers), so it would need a wrapped package or paseo's `agents.providers.opencode.env`, which lives in paseo's own, unmanaged config.
+`NO_COLOR` predates the option and is still set in each harness's own block.
+
 **`_`-prefixed paths are skipped by auto-discovery** and imported explicitly: `_lib.nix`, `_system-prompt.md`, `_claude/`.
 This is the same role `.part.nix` plays elsewhere in the tree.
 
@@ -124,6 +142,9 @@ Icons come from `assets/<harness>{,-dark,-light}.png`, picked by system appearan
 
 A pnpm workspace holding one Paseo plugin, `rbn-paseo-plugins` in `plugins/`, installed into the daemon by directory path (`paseo plugin install <absolute path to plugins/>`, then `paseo plugin reload rbn-paseo-plugins` after edits).
 One plugin with separately registered parts, not one plugin per feature: `plugins/server/hooks/<feature>/<verb>-<noun>.ts` holds one hook handler each, `plugins/server/agent-tools/<tool>.ts` one agent tool each, their `index.ts` barrels re-export, and `index.server.ts` is the single record of which hook runs where.
+App-side parts follow the same shape under `plugins/client/<feature>/`: the feature's `index.ts` builds its finished contribution objects (`shellCommandTransformer`, `shellCommandRenderer`), and `index.client.tsx` only registers them.
+Both entries stay pure registration lists so each `contribute` reads as the plugin's requirements of paseo's plugin system, while everything that belongs to one feature's namespace (ids, kinds, schemas, handlers) stays local to that feature.
+Every module other than the two entries must sit under `client/`, `server/`, or `shared/`, or the daemon's compile fails.
 Shared helpers live in `plugins/server/utils/` (`jj`, `paths`, `slugify`, `getHarnessModel`); prefer importing them over re-declaring a local copy.
 `paths.ts` owns `WORKTREES_ROOT`; it must not come from a shell variable, because the daemon runs with the desktop app's environment and `workspace.isManaged()` gates every destructive step on it.
 `createJJClient(cwd, { config })` returns a `JJClient` whose only state is the directory and optional `--config` keys applied to every command (the Assisted-by trailer rides on that).
@@ -136,10 +157,11 @@ Paths go through `pathe`, names through `scule`, processes through `execa` (with
 `fs-extra/esm` exports only fs-extra's own methods, so a plain `readFile` stays on `node:fs/promises`.
 execa's dependency chain logs one `fs.F_OK is deprecated` warning to the plugin's stderr at load; it is noise, not a fault.
 The daemon compiles the TypeScript itself with esbuild and bundles runtime dependencies from `node_modules`, resolving pnpm's global virtual store as a linked dependency root; versions are pinned in the `catalog:` of `pnpm-workspace.yaml`.
-Paseo supplies `@getpaseo/plugin` and zod at runtime; the SDK pins must track the installed daemon (`paseo --version`).
+Paseo supplies `@getpaseo/plugin`, zod, `react`, and `react-native` at runtime (the last two are dev dependencies for typechecking only); the SDK pins must track the installed daemon (`paseo --version`).
 The `addHook` API with `workspace.create.before` / `workspace.create.after` / `workspace.archive.after` names is on paseo's main (#8081) but not in the released 0.14.0, whose SDK still has only `before` / `on`; the entry file carries a `STAGED` marker for the switch.
 pnpm 12 refuses packages younger than its minimum release age and writes a `minimumReleaseAgeExclude` list into `pnpm-workspace.yaml` when told to proceed; expect to extend it on every bump.
 No Node runtime is on PATH here (the nix `pnpm` is a standalone binary), so typecheck with bun from inside a package: `bun ./node_modules/typescript/bin/tsc --noEmit`.
+Tests import `bun:test`, so `tsconfig.json` excludes `*.test.ts`; run them with `bun test client/`.
 
 ### `hooks/jj`
 
@@ -149,15 +171,17 @@ Paseo then classifies it as a `worktree` workspace (it has a main repo root) tha
 A colocated secondary workspace is a real git worktree, so paseo's diff-against-base review works unchanged: HEAD sits at the parent of `@`, and `@`'s content shows as uncommitted changes.
 Placement is `~/Documents/dev/worktrees/_paseo/<repo>/<slug>` (the Claude hook uses `_claude/<repo>--<name>`), and `devenv.local.nix` is copied over for the same reason it is there.
 The slug is the request `title` when one is given (only the CLI's `--title` sends one; the app names workspaces after creation, from the first prompt), then the branch name, then paseo's generated slug, kebab-cased with scule's `splitByCase` (with a space separator added) and non-alphanumerics scrubbed so the result is a valid bookmark name.
-A bookmark named after the slug is created on `@` at creation, so the first `jj commit` lands on it; native paseo creates a git branch at the same point.
-The plugin does not rely on `jj-hooks` to advance it: `workspace.align()` moves the bookmark forward to jj-hooks' `bookmark-advance-to` revset (inlined in `align()`), then attaches git's HEAD to the bookmark's branch with `git symbolic-ref` when the branch and `@-` are the same commit.
-jj writes a detached HEAD at `@-` whenever `@-` moves (`commit`, `new`, `squash` into the parent, rebase) and leaves an attached HEAD alone otherwise, so alignment runs after the `jj_commit` and `jj_describe` tools, after rename sync (a renamed branch would leave HEAD on a deleted ref), and on `agent.turn_ended` as the catch-all for shell commits.
+A bookmark named after the slug is created on the base (`@-`) at creation and `align()` runs at once, so git's HEAD names the workspace before any commit exists; native paseo creates a git branch at the same point.
+The bookmark is only a ref on an existing commit, so it adds nothing to history, and it is plugin-owned: it always sits at or below `@-`.
+`workspace.align()` pulls a bookmark found on `@` back to `@-` (workspaces created before this rule), moves it forward to jj-hooks' `bookmark-advance-to` revset bounded at `::@-` (not `::@`: describing a non-empty `@` would otherwise move it onto `@` and lose the name until the next commit), then attaches git's HEAD to the branch with `git symbolic-ref` when the branch and `@-` are the same commit.
+jj writes a detached HEAD at `@-` whenever `@-` moves (`commit`, `new`, `squash` into the parent, rebase), and also whenever jj itself moves or renames the bookmark HEAD points at, so alignment runs after every agent tool, after rename sync, and on `agent.turn_ended` as the catch-all for shell commits.
+Never attach HEAD by hand to a branch that is not on `@-`: jj treats a HEAD it did not write as a checkout, makes that commit the new `@-`, and stacks a fresh empty `@` on it (recover with `jj edit <the original @>`).
 An attached HEAD is what gives git, Zed, and paseo a branch name instead of `HEAD`; the directory name stays whatever it was created as, and the jj workspace name and bookmark are the identifiers that follow renames.
 When paseo renames the workspace (first-prompt auto-naming or `paseo workspace rename`), the plugin renames the bookmark and the jj workspace to the slugified name, mirroring paseo's own branch rename; it learns about renames through `paseo.workspaces.subscribe`, which only fires while a `workspaces.list({ subscribe: {} })` is alive, so one is held for the plugin's lifetime.
 The base revision is translated from paseo's git spelling: the app's picker sends `refs/heads/<name>` (jj: `<name>@git`, then the local bookmark) or `refs/remotes/<remote>/<name>` (jj: `<name>@<remote>`), the CLI's `--base` sends what it was given (`origin/main` becomes `main@origin`, `main` stays), and no ref at all means `main@origin`, then `main`, then jj's `@-`.
 `paseo.json` `worktree.setup` is re-implemented in `setup-jj-workspace.ts` (same file, same `bash -c`, same `PASEO_*` variables except `PASEO_WORKTREE_PORT`), because paseo only runs its own `runWorktreeSetupInBackground` from the git-worktree flow and the `workspace.setup.run` request starts setup only when it clears an `untrustedSource` block.
 Output goes to `paseo plugin logs rbn-paseo-plugins`, not to the app's setup panel, and setup output that is not gitignored lands in `@`.
-On `workspace.archived` for a path under that root, the plugin deletes the bookmark if it still points at `trunk()` or an empty change, then runs `jj workspace forget` and removes the directory, because paseo never deletes a directory it does not own.
+On `workspace.archived` for a path under that root, the plugin deletes the bookmark if it adds no commit of its own (it sits on an empty change, or on a commit `trunk()` or another bookmark already reaches, matched with `bookmarks(~exact:"<name>")`), then runs `jj workspace forget` and removes the directory, because paseo never deletes a directory it does not own.
 
 Consequences that are not visible in the code:
 
@@ -172,16 +196,42 @@ Consequences that are not visible in the code:
 
 ### `agent-tools`
 
-Paseo knows which harness and model an agent runs, so the `Assisted-by` trailer no longer needs a per-harness shell hook: `agent.session_open` attaches two agent tools, `jj_commit` and `jj_describe`, to every interactive agent whose cwd is a jj checkout.
-Each tool runs the matching jj command with `--config rbn.assisted-by.{tool,model}` so the existing `commit_trailers` template renders the trailer; the harness label comes from the providers snapshot and the model label from the provider's model list, with the raw id as fallback.
+Paseo knows which harness and model an agent runs, so the `Assisted-by` trailer no longer needs a per-harness shell hook: `agent.session_open` attaches four agent tools, `jj_commit`, `jj_describe`, `jj_split`, and `jj_squash`, to every interactive agent whose cwd is a jj checkout.
+Each tool runs through `createAttributedJJClient`, whose `--config rbn.assisted-by.{tool,model}` makes the existing `commit_trailers` template render the trailer; the harness label comes from the providers snapshot and the model label from the provider's model list, with the raw id as fallback.
 Early in a session the agent record may still hold the creation alias (`haiku`), which the model list does not carry, so the lookup also matches the alias against model ids, newest first.
-Enforcement is the harness's own permission rules: deny on `Bash(jj commit *)` and friends, which Claude Code honours in every mode including `bypassPermissions`, and allow the tools.
-A plugin can also deny a pending shell request by answering it from `agent.permission_requested` with `respondToPermission`, but only when the harness asks, so it adds nothing where a harness deny rule exists.
-The tools are structured inputs only: `message` plus optional `paths` (jj filesets) for `jj_commit`, `message` plus `revision` for `jj_describe`; hunk-level selection is not scriptable in jj and is out of scope.
+The tools are structured inputs only, at fileset granularity: `jj_commit` takes `message` and optional `paths`, `jj_describe` takes `message` and `revision`, `jj_split` takes `revision`, `paths`, and the first half's `message`, and `jj_squash` takes `from`, `into`, optional `paths`, and exactly one of `message` or `keepDestinationMessage`.
+That last rule exists because a squash with neither makes jj open an editor, which the daemon cannot drive; `--parallel` splits are left out because the remainder would no longer be reachable as `children(<change>)`.
+Split and squash rewrite commits, so both pin the target's change id first and read results back by it: a split keeps the change id on the selected half and makes the remainder its child, and a squash keeps the destination's.
+
+The shell spellings are denied by the paseo aspect (`rbn.programs._.ai-tools._.paseo` in `ai-tools.nix`), in each harness paseo runs and in that harness's own syntax: Claude `permissions.deny`, a Codex `jj-tools.rules` file of `prefix_rule(decision = "forbidden")`, OpenCode `permission.bash` globs, and Antigravity `command(...)` entries.
+One list, `jj-describing` plus `jj new` with `-m` or `--message`, each bare and behind `direnv exec . `, is rendered into all four; `jj new` without a message writes no description and stays allowed.
+These are harness-global, not paseo-session-scoped: with the paseo aspect on, a plain `claude` or `codex` session outside paseo cannot write a jj description from the shell either, by design.
+The Claude `assisted-by` hook still denies the same commands when `PASEO_AGENT_ID` is set, with a message naming the tools, and its trailer rewrite now only matters on hosts without the paseo aspect.
+Verified: the generated Codex rules pass `codex execpolicy check` (forbidden for the listed commands, no match for `jj new`, `jj log`); OpenCode documents last-match-wins and that `deny` holds under `--auto`, so a later broader `bash` rule must not be added after these.
+Unverified: Antigravity's `command(...)` matching has no local checker, and whether its `--dangerously-skip-permissions` (paseo's "full-access" mode) still honours a deny is undocumented.
+A plugin could also deny by answering `agent.permission_requested` with `respondToPermission`, but that only fires when the harness asks, so it is a fallback for harnesses without a deny mechanism, not the primary gate.
 
 Testing plugins from inside an agent session: this Claude Code session is itself a paseo agent (`PASEO_AGENT_ID` is set), and `paseo run` then scopes to the caller's workspace and ignores `--cwd`.
 Always register the target directory as a workspace and pass `--workspace <id>`, or the test agent runs in the homelab checkout.
 Claude's bypass mode id is `bypassPermissions`, not `bypass`.
+
+### `client/shell`
+
+Every shell tool call, from every harness paseo runs, is redrawn by a client timeline transformer instead of paseo's own row.
+Paseo's row summarises a call as the raw command on one line and expands into a horizontal `ScrollView`, so a command wrapped the way `launch-devenv` demands (`SECRETSPEC_REASON="…" devenv shell -q -- sh -c '…'`) shows only its wrapper, and reading the rest means scrolling sideways, worst on mobile.
+`parse.ts` takes the command apart for display only: leading assignments, with `SECRETSPEC_REASON` kept as the row's "why"; a chain of activators (`secretspec run … --`, whose `--reason` also counts, `devenv shell … [--]`, `direnv exec <dir>`, `nix develop … -c`); one `sh -c` script; and the exact `2>&1 | grep -v "Running devenv"` banner filter.
+It then puts each top-level statement on its own line, keeping `&&`/`||` at line ends so every line is still valid shell, and leaves heredocs and unbalanced quotes on their original lines.
+The parser must never hide text: anything after an unwrapped script is shown as "outside the wrapper", the banner filter is dropped only when it is the whole remainder, an unterminated quote falls back to the raw command, and the expanded row repeats the raw command verbatim.
+Permission prompts are a separate surface and still show the raw command.
+Output and error text pass through `ansi.ts`, because paseo strips ANSI escapes only from its terminals and worktree-setup logs, never from tool output, and the escape byte is invisible while the rest of each sequence (`[0m`, `[31m`) is not.
+
+Consequences that are not visible in the code:
+
+- A transformer can only return plugin rows, and Overview groups only native tool calls and thoughts, so in Overview each shell call stands alone and splits the "ran N commands" group around it.
+  Detailed mode is unaffected.
+- The SDK exports no shell-row component, so status, output, exit code, and errors are re-implemented in `row.tsx`.
+- A client entry makes each connected app check `requirements.paseo` before evaluating it.
+- Chat find matches a replacement row only when the query also matches the original tool call.
 
 ## Skills materialization is two hops
 
