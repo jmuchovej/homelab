@@ -20,6 +20,7 @@ resources:
   # home (en)
   - ../../../apps/home/namespace.yaml
   - ../../../apps/home/actual
+  - ../../../apps/home/mikrotik/mikrotik-relay01.ks.yaml
   - ../../../apps/home/n8n
   # games (en)
   - ../../../apps/games/namespace.yaml

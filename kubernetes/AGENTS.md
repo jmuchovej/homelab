@@ -75,6 +75,7 @@ components/                         reusable cross-app building blocks → compo
 - Cluster selection is explicit, not directory-scanned.
   `core/kustomization.yaml` lists the shared-infra namespace dirs; each `clusters/<domain>/apps/kustomization.yaml` lists `../../../core` plus this cluster's apps.
   Core namespaces are selected whole (namespace-level, via their `apps/<ns>/kustomization.yaml`); per-site namespaces (`media`, `home-automation`, `local-ai`, `home`, `games`) are selected per-app via `apps/<ns>/<app>/` wrappers, so a namespace can split across clusters.
+  An app whose instances differ per cluster has no wrapper: its `<app>-<instance>.ks.yaml` files carry their own `metadata.namespace`, and each cluster lists the ones it has (`apps/home/mikrotik`, one per relay).
   Cross-directory refs (`../../../apps/<ns>/namespace.yaml`) rely on Flux's `LoadRestrictionsNone` — `kubectl kustomize` needs `--load-restrictor LoadRestrictionsNone` to build them locally.
 - `external-secrets` is the foundational namespace dir — it holds the ESO / 1Password Connect bootstrap that most apps' `ExternalSecret`s depend on, so nearly everything reaches it through a `dependsOn`.
   Ordering is expressed by those `dependsOn` edges, not by directory naming.

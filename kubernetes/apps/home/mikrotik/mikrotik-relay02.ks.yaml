@@ -1,0 +1,25 @@
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: mikrotik-relay02
+  namespace: home
+spec:
+  dependsOn:
+    - name: envoy-config
+      namespace: network
+    - name: authentik
+      namespace: auth
+  interval: 1h
+  path: ./kubernetes/apps/home/mikrotik/app
+  postBuild:
+    substitute:
+      MK_SUFFIX: "2"
+      MT_SUFFIX: "02"
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  targetNamespace: home
+  wait: true

@@ -1,0 +1,45 @@
+---
+# Auth-flow route: deliberately NOT targeted by the SecurityPolicy, so login
+# and callback requests can never be gated by the auth they implement.
+# Longest-path-match precedence sends /outpost.goauthentik.io/* here.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mikrotik-relay${MT_SUFFIX}-outpost
+spec:
+  parentRefs:
+    - name: envoy-internal
+      namespace: network
+  hostnames:
+    - relay${MT_SUFFIX}.${DC_DOMAIN}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /outpost.goauthentik.io
+      backendRefs:
+        - name: ${AK_OUTPOST_PROXY}
+          namespace: auth
+          port: 9000
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: mikrotik-relay${MT_SUFFIX}
+  labels:
+    authentik.rbn/enabled: "true"
+  annotations:
+    authentik.rbn/name: "MikroTik: Relay${MT_SUFFIX} (${DATACENTER})"
+    authentik.rbn/group: Home
+    authentik.rbn/icon: di:mikrotik
+    authentik.rbn/access: compute-managers
+spec:
+  parentRefs:
+    - name: envoy-internal
+      namespace: network
+  hostnames:
+    - relay${MT_SUFFIX}.${DC_DOMAIN}
+  rules:
+    - backendRefs:
+        - name: mikrotik-relay${MT_SUFFIX}
+          port: 80

@@ -52,6 +52,8 @@ resources:
   - ../../../apps/home/actual
   - ../../../apps/home/homebox
   - ../../../apps/home/linkding
+  - ../../../apps/home/mikrotik/mikrotik-relay01.ks.yaml
+  - ../../../apps/home/mikrotik/mikrotik-relay02.ks.yaml
   - ../../../apps/home/n8n
   - ../../../apps/home/split-pro
   # games (da)

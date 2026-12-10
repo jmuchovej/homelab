@@ -1,0 +1,12 @@
+---
+# Selector-less: endpoints are declared manually in endpoint-slice.yaml,
+# pointing at the relay's gateway address on the lab VLAN.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mikrotik-relay${MT_SUFFIX}
+spec:
+  ports:
+    - name: http
+      port: 80
+      protocol: TCP

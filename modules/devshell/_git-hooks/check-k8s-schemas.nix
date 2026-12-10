@@ -26,6 +26,8 @@ pkgs.writeShellApplication {
     export APP=app
     export DB_SIZE=1Gi
     export HOST=10.0.0.1
+    export MK_SUFFIX=1
+    export MT_SUFFIX=01
     export DB_LB_IP=10.0.0.2
     export DB_LB_OCTET=2
     export GH_OWNER=owner
