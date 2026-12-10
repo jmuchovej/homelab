@@ -7,7 +7,7 @@ root := parent_directory(parent_directory(source_directory()))
 
 # Private half of the key the installer ISO trusts; `install` authenticates
 # with it. Override with RBN_ISO_KEY when it lives elsewhere.
-iso-key := env("RBN_ISO_KEY", root / "secrets" / "keys" / "iso-key")
+iso-key := env("RBN_ISO_KEY", module_directory() / "iso-key")
 
 [doc('Evaluate the installer ISO derivation without building it')]
 [no-cd]
