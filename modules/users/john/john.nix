@@ -130,6 +130,8 @@ in
 
         <rbn/services/ssh-agent>
 
+        <rbn/programs/gaming>
+
         <rbn/programs/ai-tools>
         <rbn/programs/ai-tools/mcp>
         # keep-sorted start
