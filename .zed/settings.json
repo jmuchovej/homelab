@@ -1,4 +1,5 @@
 {
+  "load_direnv": "shell_hook",
   "format_on_save": "on",
   "formatter": {
     "external": {
@@ -7,6 +8,17 @@
     }
   },
   "lsp": {
+    "nixd": {
+      "settings": {
+        "diagnostic": {
+          "suppress": [
+            "sema-unused-def-lambda-noarg-formal",
+            "sema-primop-overridden",
+            "sema-def-not-used"
+          ]
+        }
+      }
+    },
     "yaml-language-server": {
       "settings": {
         "yaml": {
