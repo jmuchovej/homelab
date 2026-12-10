@@ -26,6 +26,16 @@
 
         programs.nushell = {
           enable = true;
+          package = pkgs.nushell.withPlugins (
+            with pkgs.nushellPlugins;
+            [
+              formats # from/to plist, eml, ics, ini, vcf
+              gstat # git status as structured data (fast, for prompts)
+              polars # dataframes
+              query # query json/xml/html/web
+              skim # fuzzy finder over structured data
+            ]
+          );
           shellAliases = lib.filterAttrs (_k: v: !lib.hasInfix " && " v) config.home.shellAliases;
           settings = {
             show_banner = false;
@@ -36,6 +46,7 @@
               isolation = true;
             };
           };
+          loadSessionVariables = true;
           plugins = with pkgs.nushellPlugins; [
             formats # from/to plist, eml, ics, ini, vcf
             gstat # git status as structured data (fast, for prompts)
