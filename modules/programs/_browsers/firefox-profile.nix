@@ -1,4 +1,4 @@
-{ config, ... }: {
+{ pkgs, config, ... }: {
   extensions = with config.nur.repos.rycee.firefox-addons; [
     onepassword-password-manager
     ublock-origin

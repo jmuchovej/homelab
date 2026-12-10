@@ -3,11 +3,12 @@ let
   mk-nixpkgs-alias =
     alias: sources: _final: prev:
     let
-      source = if prev.stdenv.hostPlatform.isDarwin then sources.darwin else sources.linux;
+      platform = prev.stdenv.hostPlatform;
+      source = if platform.isDarwin then sources.darwin else sources.linux;
     in
     {
       ${alias} = import source {
-        inherit (prev.stdenv.hostPlatform) system;
+        inherit (platform) system;
         inherit (prev) config;
       };
     };
