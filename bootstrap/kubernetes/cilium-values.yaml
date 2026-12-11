@@ -48,6 +48,11 @@ socketLB:
   enabled: true
   hostNamespaceOnly: true
 
+# Talos guest VLANs ride tagged sub-interfaces of a hypervisor's uplink; an
+# empty list makes Cilium's host datapath drop every tagged frame on it.
+bpf:
+  vlanBypass: [0]
+
 operator:
   replicas: 1
   rollOutPods: true

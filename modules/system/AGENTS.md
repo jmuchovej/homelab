@@ -38,6 +38,7 @@ Small always-on tweaks ride as `provides` on the base aspect (`networking.provid
   NixOS's `<uplink>.<id>-netdev` unit deletes and recreates the sub-interface whenever it restarts, and that silently destroys a running guest's macvtap, leaving the guest up with a dead NIC.
   The aspect therefore sets `restartIfChanged = false` on it; a changed definition, which any nixpkgs bump produces through the unit's `PATH`, takes effect at the next boot.
   If the interface is ever recreated by hand, restart the guest.
+  A hypervisor that is also a k3s node depends on Cilium letting tagged frames through (`bpf.vlanBypass`, see `bootstrap/AGENTS.md`).
 - Each guest's disk and config drive live in a dataset `<images-dataset>/<name>`, reserved in full (`refreservation` and `refquota` of the disk size plus 1 GiB).
   On ZFS the reservation, not qcow2 preallocation, is what stops guest writes from moving the pool's free space and kubelet's disk-pressure reading with it.
   The seed unit creates the dataset because `zfs.datasets` is host data an aspect cannot add to; removing a guest never destroys it.

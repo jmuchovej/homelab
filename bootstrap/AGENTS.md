@@ -71,6 +71,10 @@ Nothing else under `bootstrap/` is auto-imported; aspects read `kubernetes/` and
   - `cilium-values.talos.yaml` is layered after `cilium-values.yaml` as a second `--values` file and carries only keys whose values differ on Talos: KubePrism at `localhost:7445`, Talos's own cgroup mount, and the chart's capability lists minus `SYS_MODULE`, which Talos forbids.
   - The Flux operator render carries its CRDs and a `flux-system` Namespace, because `--create-namespace` and CRD installation are Helm install behaviour a template render does not get.
     The split stays inside `kubernetes/` as two extra files rather than a `k3s/` vs `talos/` subtree, because the manifests themselves remain shared.
+- `cilium-values.yaml` sets `bpf.vlanBypass: [0]`.
+  Cilium's host datapath (`bpf_host`) drops VLAN-tagged frames on the devices it manages unless their id is listed, and a Talos guest on a k3s node rides a tagged sub-interface of that node's uplink, so without it the guest is silently cut off in both directions.
+  The symptom is the guest holding its address while nothing reaches the relay, and `cilium-dbg monitor --type drop` on the hypervisor's Cilium pod shows `VLAN traffic disallowed by VLAN filter`.
+  `[0]` allows every id rather than listing guest VLANs, so a new guest needs no edit here; the router, not Cilium, is the isolation boundary, and the kernel drops tags the host has no sub-interface for.
 - `flux-instance.yaml` carries the sync path `kubernetes/clusters/<dc-domain>/flux`; k3s re-applies it from the node's generation, and a Talos hypervisor's apply unit re-applies it on change, so it must be edited here, never patched live.
 - `talos/machineconfig.yaml` is a `talosctl gen config --config-patch` patch, never a complete config.
   At activation the guest's seed unit runs `gen config <cluster> <endpoint> --with-secrets <bundle from sops>` with this patch and the inline-manifests patch, so the PKI never enters the store; `talos/checks.nix` runs the same generation over a throwaway `gen secrets` bundle and fails the host build on anything `validate --mode cloud` rejects.
