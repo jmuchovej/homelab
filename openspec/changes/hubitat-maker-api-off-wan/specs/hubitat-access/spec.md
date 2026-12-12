@@ -7,7 +7,7 @@ How Home Assistant and the outside world reach the Hubitat hub: the hub's web UI
 ### Requirement: The Maker API is reachable only from inside the cluster
 
 The hub's Maker API (`/apps/api/...`) SHALL NOT be routed to the hub from the WAN-facing gateway; a request to it on the public hostname SHALL receive the same authentik response as any other hub path.
-Inside the cluster the Maker API SHALL be reachable through the `hubitat` Service in namespace `home-automation`, and Home Assistant's Hubitat integration SHALL use that Service name as its host.
+Inside the cluster the Maker API SHALL be reachable through the `hubitat` Service in namespace `home-automation`, and Home Assistant's Hubitat integration SHALL use that Service's name as its host, in the form `hubitat.home-automation.svc`.
 
 #### Scenario: Public path is closed
 
@@ -16,8 +16,13 @@ Inside the cluster the Maker API SHALL be reachable through the `hubitat` Servic
 
 #### Scenario: Cluster path is open
 
-- **WHEN** the same request is made to `http://hubitat.home-automation.svc.cluster.local/apps/api/<app>/devices?access_token=<valid token>` from the cluster
-- **THEN** the hub returns the device list
+- **WHEN** the same request is made to `http://hubitat.home-automation.svc/apps/api/<app>/devices?access_token=<valid token>` from the cluster
+- **THEN** the hub returns the device list with status 200, not a redirect
+
+#### Scenario: A `.local` host name is not used
+
+- **WHEN** the request is made with a `Host` ending in `.local`, such as the Service's `hubitat.home-automation.svc.cluster.local`
+- **THEN** the hub answers `302` to its own IP instead of serving it, which is why the integration's host stops at `.svc`
 
 #### Scenario: Home Assistant keeps working across the move
 

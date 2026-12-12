@@ -6,7 +6,7 @@ Removing the bypass closes a public surface for free.
 
 ## What Changes
 
-- Home Assistant's Hubitat integration is pointed at `http://hubitat.home-automation.svc.cluster.local` instead of `https://hubitat.da.jm0.io`.
+- Home Assistant's Hubitat integration is pointed at `http://hubitat.home-automation.svc` instead of `https://hubitat.da.jm0.io`.
   Same app id, same token; only the host changes.
 - The `/apps/api` rule is removed from the `hubitat-outpost` HTTPRoute and the `authentik.rbn/skip-paths: /apps/api/*` annotation from the `hubitat` HTTPRoute, so the authentik provider that tofu derives from that annotation no longer carries a skip path either.
 - The comment on the gateway's `ClientTrafficPolicy` (escaped-slash handling introduced for Maker API callbacks through the gateway) is updated to say the rationale is historical; the setting itself stays, since changing gateway-wide path normalisation is out of scope.

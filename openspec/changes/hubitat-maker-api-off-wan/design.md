@@ -5,7 +5,8 @@ See proposal.md for motivation. What was verified before planning:
 - **Routes.** `kubernetes/apps/home-automation/hubitat/app/http-route.yaml` holds two HTTPRoutes: `hubitat-outpost` (not targeted by the SecurityPolicy) with a `/outpost.goauthentik.io` rule for the auth flow and a `/apps/api` rule to the hub, and `hubitat` (ext-auth via `security-policy.yaml`) carrying the `authentik.rbn/*` annotations including `skip-paths: /apps/api/*`.
   The `/apps/api` rule exists because authentik's own `skip_paths` cannot exempt the path under Envoy ext-auth (the outpost 301s encoded slashes before its skip regex runs), as the route comment records.
 - **Backend.** The `hubitat` Service (selectorless, `${LAB_PREFIX}.4.2:80` via `endpoint-slice.yaml`) is already what both routes send to.
-  Its cluster name is `hubitat.home-automation.svc.cluster.local`.
+  Its cluster name is `hubitat.home-automation.svc.cluster.local`, but the hub answers any `Host` ending in `.local` with a `302` to `http://10.32.4.2:80/…` (verified 2026-12-12 with `foo.local`, `hubitat.local`, `x.cluster.local` and the Service FQDN; every other name, the Service's IP and a trailing-dot FQDN got the normal response).
+  `hubitat.home-automation.svc` resolves through the cluster search domains HA gets from `ClusterFirstWithHostNet`, and from the HA pod it returned the device list with a 200.
 - **Home Assistant** is deployed in `home-automation` with `hostNetwork: true` and `dnsPolicy: ClusterFirstWithHostNet`: it can resolve Service names and reach ClusterIPs from the node, and it is not a pod-network endpoint for Cilium policy purposes.
   The Hubitat integration's host and token live in HA's `.storage`, not in this repo; nothing in `app/config` references the hub.
   There is no YAML path: `async_setup` is a stub and the config flow has no import step; the host is editable in the options flow, and any change reloads the entry.
@@ -38,7 +39,8 @@ See proposal.md for motivation. What was verified before planning:
 
 ### D1. Home Assistant uses the cluster Service name, not the LAN IP and not an internal gateway route
 
-`http://hubitat.home-automation.svc.cluster.local` is already the route's backend, survives the hub changing address (one EndpointSlice edit), and introduces no new resource.
+`http://hubitat.home-automation.svc` is already the route's backend, survives the hub changing address (one EndpointSlice edit), and introduces no new resource.
+The name stops at `.svc` because of the hub's `.local` redirect (Context); the trailing-dot FQDN also avoids it, but HTTP clients disagree about trailing dots in `Host`.
 Rejected: the raw LAN IP (works, but the user prefers names and it would need updating by hand); a second HTTPRoute on `envoy-internal` for `/apps/api` (keeps a hostname-based path open on the LAN for one in-cluster caller, and internal hostnames do not resolve today); Envoy Gateway `SecurityPolicy.authorization` by client CIDR on the existing bypass (keeps a public path open in order to filter it).
 
 ### D2. Remove the bypass rule and the skip-paths annotation together
