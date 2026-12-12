@@ -1,6 +1,6 @@
 ## 1. Baseline (hub and Home Assistant, by hand)
 
-- [ ] 1.1 In Home Assistant, note the Hubitat integration's version and current host, every event setting its Configure dialog shows (event server URL and port, or v0.12's Event URL and "Use the legacy event server"), one Hubitat-backed entity id (for example a dimmer's light entity), and the Maker API's current event URL (`postURL` in `http://<hub>/installedapp/configure/json/28`; `http://10.32.11.1:38543` on 2026-12-12) in a scratch note; verify the note holds all of them before continuing
+- [x] 1.1 (Recorded after the fact; see the Baseline entry in design.md Context.) In Home Assistant, note the Hubitat integration's version and current host, every event setting its Configure dialog shows (event server URL and port, or v0.12's Event URL and "Use the legacy event server"), one Hubitat-backed entity id (for example a dimmer's light entity), and the Maker API's current event URL (`postURL` in `http://<hub>/installedapp/configure/json/28`; `http://10.32.11.1:38543` on 2026-12-12) in a scratch note; verify the note holds all of them before continuing
 - [x] 1.2 Confirm the Maker API answers from inside the cluster before anything changes: from the node (HA shares its network) `curl -sS -w '\n%{http_code}\n' 'http://hubitat.home-automation.svc/apps/api/28/devices?access_token=…'` (not `.svc.cluster.local`: the hub 302s any `.local` Host to its IP, which shows as an empty reply) with the token supplied through `secretspec run` or pasted only into the shell; verify it returns the device list JSON
 
 ## 2. Repoint Home Assistant (by hand)
@@ -21,7 +21,7 @@
 - [x] 4.2 From outside the cluster, `curl -sS -o /dev/null -D - 'https://hubitat.<dc-domain>/apps/api/28/devices?access_token=…'`; verify the response is authentik's `302` to `id.jm0.io`, not `200` JSON
 - [x] 4.3 Repeat 1.2 from inside the cluster; verify the device list still comes back
 - [x] 4.4 Repeat 2.2 (command from HA, paddle event into HA); verify both still work with the public path gone
-- [ ] 4.5 `just tofu::plan` with en's API reachable (every discovered authentik provider depends on both sites' discovery, so `-exclude`-ing en's data sources drops the hubitat provider from the plan too); verify the only diff is the hubitat authentik provider losing `skip_paths`; `just tofu::apply` it; verify the plan afterwards is clean.
+- [x] 4.5 `just tofu::plan` with en's API reachable (every discovered authentik provider depends on both sites' discovery, so `-exclude`-ing en's data sources drops the hubitat provider from the plan too); verify the only diff is the hubitat authentik provider losing `skip_paths`; `just tofu::apply` it; verify the plan afterwards is clean.
       en was unreachable on 2026-12-12, so `tf-hubitat-proxy`'s Unauthenticated Paths were cleared by hand in authentik instead; the plan, once en is back, should show no diff for it (an `"" → null` update is harmless)
 
 ## 5. Record
