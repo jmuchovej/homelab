@@ -5,8 +5,8 @@
 
 ## 2. Repoint Home Assistant (by hand)
 
-- [ ] 2.1 In the Hubitat integration's Configure dialog, set host to `http://hubitat.home-automation.svc`, leaving app id and token blank to keep them and every event setting as noted in 1.1; Submit reloads the entry; verify it loads without error and HA's log shows `Setting host to http://hubitat.home-automation.svc` followed by `Loaded device list`
-- [ ] 2.2 Verify function while the public path still exists: toggle one hub device from HA and see it respond; press a paddle on one switch and see the entity update in HA within a second; verify the entity id from 1.1 is unchanged and the hub's `postURL` names an address HA answers on
+- [x] 2.1 In the Hubitat integration's Configure dialog, set host to `http://hubitat.home-automation.svc`, leaving app id and token blank to keep them, and set the event server port to `39501` (the only event port the HA host's firewall admits); Submit reloads the entry; verify it loads without error and HA's log shows `Setting host to http://hubitat.home-automation.svc` followed by `Loaded device list`
+- [x] 2.2 Verify function while the public path still exists: toggle one hub device from HA and see it respond; press a paddle on one switch and see the entity update in HA within a second; verify the entity id from 1.1 is unchanged and the hub's `postURL` names an address HA answers on
 
 ## 3. Close the public path (repo)
 

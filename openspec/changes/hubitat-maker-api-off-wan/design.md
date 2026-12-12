@@ -15,7 +15,8 @@ See proposal.md for motivation. What was verified before planning:
 - **authentik discovery.** `tofu/kubernetes/main.tofu` reads `authentik.rbn/skip-paths` off HTTPRoutes into the provider's `skip_paths`; removing the annotation makes that `null`.
 - **ClientTrafficPolicy** `envoy-external` sets `escapedSlashesAction: KeepUnchanged` and `disableMergeSlashes: true` gateway-wide; its comment attributes this to Maker API `postURL` paths crossing the gateway.
 - **Hub → HA as of 2026-12-12.** HACS reports `hacs-hubitat` v0.12.1 installed; HA's `internal_url` and `external_url` are both `https://home.da.jm0.io`.
-  The Maker API's `postURL` (from the hub's `/installedapp/configure/json/28`) is `http://10.32.11.1:38543`, and HA's debug log shows the integration's own event server binding a different port at each reload (`Listening on 10.32.11.1:23515` on 2026-12-09), so no port is pinned and the integration re-sends the URL to the hub at every start.
+  The Maker API's `postURL` (from the hub's `/installedapp/configure/json/28`) was `http://10.32.11.1:38543`, and HA's debug log showed the integration's own event server binding a different port at each reload (`Listening on 10.32.11.1:23515` on 2026-12-09); the integration re-sends the URL to the hub at every start.
+  The node firewall on the HA host admits only `8123` and `39501` (`modules/services/kubernetes/kubernetes.nix`), so an event server on any other port is unreachable from the hub: HA's history shows no Hubitat events from the reload at 2026-12-11 01:38Z (which left `:38543`) until the fix, and after the host change the server came up on `:34277` and every Hubitat entity froze at the reload time until its port was set back to `39501`.
   v0.12 replaces that server with an HA webhook by default, keeping the old server as an opt-in for installs it considers customized.
 - **Why the event path is not moved here.** Both stable-name options were tried and set aside on 2026-12-12; the proposal's Follow-ups carry the target shape.
   An exact router record under `<dc-domain>` never answers, because the mikrotik module's `dc-vip-split-horizon` A record has `match_subdomain = true` and RouterOS 7 does not order overlapping static entries; the same overlap sends every `envoy-internal` hostname to `envoy-external`.
@@ -57,7 +58,8 @@ Rollback at any point before the push is nothing; after it, reverting the commit
 ### D4. The hub → HA event path is left exactly as the integration has it
 
 The host change touches only the HA → hub direction, so the Configure step changes the host field and nothing in the event settings.
-Whatever the integration registers with the Maker API after the reload (a re-chosen port on the old event server, or v0.12's webhook) is accepted as long as a paddle press still reaches HA; moving it to a stable name waits for internal DNS (proposal Follow-ups).
+The one constraint is the event server port: it must be `39501`, the port the HA host's firewall admits (Context); any other port leaves the hub's POSTs dropped while commands from HA keep working.
+Moving events to a stable name waits for internal DNS (proposal Follow-ups).
 
 ### D5. Verification is end to end, from both network positions
 
@@ -69,7 +71,7 @@ Entity identity: an entity id noted before the move is unchanged after it.
 ## Risks / Trade-offs
 
 - [The host cannot be changed in place] → The current options flow edits the host directly and reloads the entry; unique ids are hub-derived so entities survive either way. Note an entity id before starting so this is checked, not assumed.
-- [Saving the options form changes the event path] → v0.12's form carries the event settings too; note them in 1.1 and leave them as they were. If the integration moves to the webhook anyway, its default URL is `https://home.da.jm0.io`, which the hub reaches on the LAN through `envoy-external`; the paddle check in 2.2 is the detector either way.
+- [Saving the options form changes the event path] → It did: the save on 2026-12-12 left the event server on an ephemeral port the firewall drops. Set the port to `39501` in the same submit; the symptom is a dashboard that stops updating while HA's commands still work, and the paddle check in 2.2 is the detector.
 - [The token is pasted into a terminal for the curl checks] → Use `secretspec run` with the token held as a secret, or run the check from HA's own log; never commit or log the token. The app id is not sensitive.
 - [tofu plan shows more than the one skip-path diff] → Stop and read it; unrelated drift is not this change's to apply.
 - [Something else was using the public Maker API path] → The route comment and HA are the only known consumers; the public-path check after removal doubles as the detector, and the revert is one commit.
