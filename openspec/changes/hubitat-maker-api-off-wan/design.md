@@ -8,34 +8,29 @@ See proposal.md for motivation. What was verified before planning:
   Its cluster name is `hubitat.home-automation.svc.cluster.local`.
 - **Home Assistant** is deployed in `home-automation` with `hostNetwork: true` and `dnsPolicy: ClusterFirstWithHostNet`: it can resolve Service names and reach ClusterIPs from the node, and it is not a pod-network endpoint for Cilium policy purposes.
   The Hubitat integration's host and token live in HA's `.storage`, not in this repo; nothing in `app/config` references the hub.
+  There is no YAML path: `async_setup` is a stub and the config flow has no import step; the host is editable in the options flow, and any change reloads the entry.
 - **Maker API** on the hub is app 28, labelled "Home Assistant".
-  Calls run HA → hub (polling and commands, with `access_token`) and hub → HA (events POSTed to the URL the integration registered on install); only the first direction uses a route.
+  Calls run HA → hub (polling and commands, with `access_token`) and hub → HA (events POSTed to the URL the integration registers); only the first direction uses a route.
 - **authentik discovery.** `tofu/kubernetes/main.tofu` reads `authentik.rbn/skip-paths` off HTTPRoutes into the provider's `skip_paths`; removing the annotation makes that `null`.
 - **ClientTrafficPolicy** `envoy-external` sets `escapedSlashesAction: KeepUnchanged` and `disableMergeSlashes: true` gateway-wide; its comment attributes this to Maker API `postURL` paths crossing the gateway.
-- **Hub → HA today.** The Maker API's event URL is `http://10.32.11.1:39501`.
-  In `jason0x43/hacs-hubitat` the listener port defaults to 0, an ephemeral port chosen at each start, so 39501 is a value the integration was given, either as `server_port` or as the port inside `server_url`; with no `server_url` the event URL defaults to the listener's own address and port.
-  The listener's bind address is the source address of a UDP connect to the hub's host, and the integration sends the event URL to the Maker API (`postURL`) every time the listener starts, i.e. on every HA start and every options change, so the hub's value is owned by HA and a hand edit on the hub is overwritten at the next reload.
-  Host, `server_url`, and `server_port` are all editable in the options flow, and any change reloads the entry.
-  There is no YAML path: `async_setup` is a stub and the config flow has no import step, so these values live only in HA's `.storage`.
-  The hub cannot resolve cluster DNS or route to ClusterIPs, so the Service-name trick does not work in this direction.
-- **Bind address with a Service-name host.** Cilium's socket LB is on with `hostNamespaceOnly: true`, and HA is `hostNetwork`, so the UDP connect to the Service name is translated at the socket to the hub's lab address and the node's lab-VLAN address is picked, as today.
-  Observed on 2026-10-06 from inside the HA pod: the same UDP connect to the Service name reports a source address of `10.32.11.1` (the peer reads as the ClusterIP because socket LB reverse-translates it, which is cosmetic).
-  The LAN-side port check after the repoint confirms it again on the live listener.
-- **Name-giving options on the LAN.** The router's `*.<dc-domain>` CNAME points at the external VIP, so an internal-only name needs its own `routeros_ip_dns_record` (tofu, `routeros.da-relay01` provider; the apex and wildcard records in `tofu/cloudflare/da.tofu` are the pattern).
-  `envoy-internal` listens on 80 and 443, but an `https-redirect` HTTPRoute is attached to its `http` section, so plain-http posts to the internal gateway would be answered with a 301 the hub's Maker API does not follow; only an https route would work there.
-  Cilium LB-IPAM addresses in use: `.1`/`.2` gateways, `.32` plex, `.40` minecraft, `.5x` databases, `.61` valkey, the syncthing octet; app-template declares a LoadBalancer Service as `service.<name>.type: LoadBalancer` with `lbipam.cilium.io/ips` and `externalTrafficPolicy: Local` (plex).
+- **Hub → HA as of 2026-12-12.** HACS reports `hacs-hubitat` v0.12.1 installed; HA's `internal_url` and `external_url` are both `https://home.da.jm0.io`.
+  The Maker API's `postURL` (from the hub's `/installedapp/configure/json/28`) is `http://10.32.11.1:38543`, and HA's debug log shows the integration's own event server binding a different port at each reload (`Listening on 10.32.11.1:23515` on 2026-12-09), so no port is pinned and the integration re-sends the URL to the hub at every start.
+  v0.12 replaces that server with an HA webhook by default, keeping the old server as an opt-in for installs it considers customized.
+- **Why the event path is not moved here.** Both stable-name options were tried and set aside on 2026-12-12; the proposal's Follow-ups carry the target shape.
+  An exact router record under `<dc-domain>` never answers, because the mikrotik module's `dc-vip-split-horizon` A record has `match_subdomain = true` and RouterOS 7 does not order overlapping static entries; the same overlap sends every `envoy-internal` hostname to `envoy-external`.
+  A name under `<dc>.internal` resolves, but a LoadBalancer plus a router record per site only to bypass the gateway is the wrong layer once HA is locked down: through a gateway Cilium sees only Envoy, and the hub-only check belongs in an Envoy `SecurityPolicy` on `envoy-internal`.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
 - No public route to the Maker API; Home Assistant unaffected in function and entity identity.
-- Both directions address the other side by a stable name: HA uses the hub's cluster Service, the hub uses a LAN name for HA's event receiver; no raw IP in either configuration.
-- Verified from both sides: the public path answers with authentik, the cluster path answers with devices, and a paddle press reaches HA through the name.
+- HA reaches the hub by its cluster Service name, not by a public hostname or a raw IP.
+- Verified from both sides: the public path answers with authentik, and the cluster path answers with devices.
 
 **Non-Goals:**
 
-- Changing the Maker API token, the hub's security settings, or HA's event server.
+- Changing the Maker API token, the hub's security settings, or the hub → HA event path (proposal Follow-ups).
 - Re-tuning the gateway's path normalisation (the ClientTrafficPolicy stays; only its comment changes).
 - Fixing the stray `hubitat` HTTPRoute inside the uncommitted mikrotik app; it is flagged in the proposal and belongs to that work.
 
@@ -44,7 +39,7 @@ See proposal.md for motivation. What was verified before planning:
 ### D1. Home Assistant uses the cluster Service name, not the LAN IP and not an internal gateway route
 
 `http://hubitat.home-automation.svc.cluster.local` is already the route's backend, survives the hub changing address (one EndpointSlice edit), and introduces no new resource.
-Rejected: the raw LAN IP (works, but the user prefers names and it would need updating by hand); a second HTTPRoute on `envoy-internal` for `/apps/api` (keeps a hostname-based path open on the LAN for one in-cluster caller, more moving parts than a DNS name); Envoy Gateway `SecurityPolicy.authorization` by client CIDR on the existing bypass (keeps a public path open in order to filter it).
+Rejected: the raw LAN IP (works, but the user prefers names and it would need updating by hand); a second HTTPRoute on `envoy-internal` for `/apps/api` (keeps a hostname-based path open on the LAN for one in-cluster caller, and internal hostnames do not resolve today); Envoy Gateway `SecurityPolicy.authorization` by client CIDR on the existing bypass (keeps a public path open in order to filter it).
 
 ### D2. Remove the bypass rule and the skip-paths annotation together
 
@@ -57,41 +52,30 @@ HA is repointed and verified while the public path still works, so a mistake in 
 Only then is the route commit pushed.
 Rollback at any point before the push is nothing; after it, reverting the commit restores the bypass.
 
-### D4. Hub → HA events go to a LoadBalancer Service with a router A record, on the existing port
+### D4. The hub → HA event path is left exactly as the integration has it
 
-A second app-template Service on the Home Assistant release, `events`: `type: LoadBalancer`, `lbipam.cilium.io/ips: "${LB_PREFIX}.45"`, `externalTrafficPolicy: Local`, port 39501 to the same pod (which, being `hostNetwork`, is the node).
-A tofu `routeros_ip_dns_record` A record `ha-events.<dc-domain>` → that address, beside the da apex and wildcard records.
-The integration's `server_url` becomes `http://ha-events.<dc-domain>:39501` and `server_port` stays 39501; the URL's port alone would pin the listener, but the explicit port keeps the two from drifting if either is edited later.
-The reload that follows sends the new event URL to the Maker API, so the hub's side is configured by HA, never by hand.
-The scheme stays http and the port stays the one already in use, so only the address changes, to a name that follows the pod.
-Rejected: an HTTPRoute on `envoy-internal` (the http listener 301s to https, which would force an https event URL and make event delivery depend on the gateway and its certificate for a LAN-internal hop); keeping the raw node IP (works, but it is the thing the user asked to stop doing, and it breaks the day HA moves); a LAN DNS name for the node itself (`<host>.<dc-domain>` already points at Envoy by convention, and it would still tie the hub to a node rather than to HA).
-`.45` is a free address in the pool; the existing octets are 1, 2, 32, 40, 5x, 61 and the syncthing octet, with no block convention to follow.
+The host change touches only the HA → hub direction, so the Configure step changes the host field and nothing in the event settings.
+Whatever the integration registers with the Maker API after the reload (a re-chosen port on the old event server, or v0.12's webhook) is accepted as long as a paddle press still reaches HA; moving it to a stable name waits for internal DNS (proposal Follow-ups).
 
 ### D5. Verification is end to end, from both network positions
 
 Public: `curl` the Maker API URL with the real token from outside the cluster and expect authentik's redirect, not JSON.
 Cluster: the same call from a pod (or from the node, since HA shares its network) returns the device list.
-Events: the Maker API app page shows the event URL as the name; a paddle press on a hub switch updates its entity in HA; `dig ha-events.<dc-domain>` from the LAN returns the LoadBalancer address.
 Function: one command from HA to a hub device and one physical event observed in HA.
 Entity identity: an entity id noted before the move is unchanged after it.
 
 ## Risks / Trade-offs
 
-- [The host cannot be changed in place] → The current options flow edits host, `server_url`, and `server_port` directly and reloads the entry; remove-and-re-add is only for an old version, and unique ids are hub-derived so entities survive either way. Note an entity id before starting so this is checked, not assumed.
+- [The host cannot be changed in place] → The current options flow edits the host directly and reloads the entry; unique ids are hub-derived so entities survive either way. Note an entity id before starting so this is checked, not assumed.
+- [Saving the options form changes the event path] → v0.12's form carries the event settings too; note them in 1.1 and leave them as they were. If the integration moves to the webhook anyway, its default URL is `https://home.da.jm0.io`, which the hub reaches on the LAN through `envoy-external`; the paddle check in 2.2 is the detector either way.
 - [The token is pasted into a terminal for the curl checks] → Use `secretspec run` with the token held as a secret, or run the check from HA's own log; never commit or log the token. The app id is not sensitive.
 - [tofu plan shows more than the one skip-path diff] → Stop and read it; unrelated drift is not this change's to apply.
 - [Something else was using the public Maker API path] → The route comment and HA are the only known consumers; the public-path check after removal doubles as the detector, and the revert is one commit.
-- [The LoadBalancer Service does not reach a `hostNetwork` pod] → The pod's address is the node's, so the endpoint is `10.32.11.1:39501`, the same place the hub posts today; `kubectl get endpointslice` for the Service shows it before the hub is repointed, and the old URL keeps working until the integration rewrites it.
-- [`externalTrafficPolicy: Local` plus a single node] → Fine today; if HA ever lands on another node the address moves with the pod through BGP, which is the point. On a multi-node cluster the policy keeps the hub's source address visible to HA, as it does for plex.
-- [The hub's event URL still shows the IP after the reload] → The integration sends `postURL` on every listener start, so a stale value means the option did not save or the reload failed; fix it in the options flow, never on the hub, where a hand edit is overwritten at the next HA start.
-- [The listener binds to an address the LoadBalancer cannot reach] → The bind address is chosen by a UDP connect to the hub host; with socket LB in the host namespace that connect picks the node's lab-VLAN address, as observed from the pod. `nc -z ha-events.<dc-domain> 39501` from the LAN after the repoint re-checks it on the live listener; if it fails, HA's debug log line `Listening on <address>:<port>` names the address actually bound.
-- [Router DNS record and LB address drift apart] → Both live in this repo (tofu record, release annotation) with the octet written in both places; the AGENTS note added in 5.x says they are a pair.
 
 ## Migration Plan
 
-1. Record an HA entity id, the integration's current host, and the Maker API's current event URL.
-2. Repo: add the `events` Service to the Home Assistant release and the `ha-events` A record in tofu; commit; user pushes; Flux applies the Service; `just tofu-apply` lands the record. Verify the name resolves to the address and the port answers, while the hub still posts to the old URL.
-3. Change the integration's host to the Service name and its `server_url` to the new name; reload the integration; verify it polls, controls a device, and that the Maker API's event URL now reads the name; press a paddle and see the entity update.
-4. Commit the route edits; user pushes; Flux applies.
-5. Verify the public path answers with authentik and the cluster path answers with devices; `just tofu-plan` shows only the skip-path removal (the record already applied); apply it.
-6. Rollback: revert the route commit (public path returns); set the integration's host and `server_url` back to the previous values if ever needed. The Service and record are inert if unused.
+1. Record an HA entity id, the integration's current host and event settings, and the Maker API's current event URL.
+2. Change the integration's host to the Service name; reload; verify it polls, controls a device, and that a paddle press still reaches HA.
+3. Commit the route edits; user pushes; Flux applies.
+4. Verify the public path answers with authentik and the cluster path answers with devices; `just tofu::plan` shows only the skip-path removal; apply it.
+5. Rollback: revert the route commit (public path returns); set the integration's host back to the previous value if ever needed.
