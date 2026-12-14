@@ -31,9 +31,12 @@ in
     dock.key = "Paseo";
     dock.source = "brew";
 
-    # `llm-agents` doesn't mark it as supported on macOS 🥲
+    # paseo-desktop's bundled electron
+    # includes = [ (den.batteries.insecure [ "electron-42.11.18" ]) ];
+
     hm-linux = { pkgs, ... }: {
-      home.packages = [ pkgs.llm-agents.paseo-desktop ];
+      # `llm-agents` doesn't mark it as supported on macOS 🥲
+      # home.packages = [ pkgs.llm-agents.paseo-desktop ];
     };
 
     macos = _: {

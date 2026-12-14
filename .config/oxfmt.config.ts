@@ -1,6 +1,6 @@
-import { defineConfig } from "oxfmt";
+import type { OxfmtConfig } from "oxfmt";
 
-export default defineConfig({
+export default {
   trailingComma: "all",
   sortPackageJson: true,
   sortImports: true,
@@ -11,4 +11,4 @@ export default defineConfig({
   tabWidth: 2,
   printWidth: 100,
   proseWrap: "preserve",
-});
+} satisfies OxfmtConfig;

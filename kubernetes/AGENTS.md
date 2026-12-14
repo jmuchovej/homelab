@@ -142,7 +142,11 @@ The one secret NixOS seeds out-of-band from sops is the Flux **sops-age** key; w
   The BGP CRs live in `apps/network/cilium/bgp`; Cilium itself (CNI + `bgpControlPlane`) is NixOS-managed.
 - Ingress is Envoy Gateway (namespace `network`): `envoy-external` (`10.69.1.1`) is WAN-reachable, `envoy-internal` (`10.69.1.2`) is LAN-only by construction (WAN DNATs only target .1.1).
   Apps choose exposure via their `HTTPRoute`'s `parentRef`.
-  Caveat: internal-only hostnames need their own router DNS record → `10.69.1.2` (no public record; the split-horizon wildcard targets .1.1) until an internal-DNS story lands.
+  Caveat: internal-only hostnames do not resolve to `envoy-internal` today.
+  The router's split-horizon entry for `<dc-domain>` matches subdomains and points at .1.1, and an exact router record beneath it is not reliably answered (`tofu/AGENTS.md`, RouterOS landmines), so a per-hostname record is no fix until the split-horizon is replaced by generated per-hostname records.
+- The WAN gateway carries no auth bypasses for machine clients: no unauthenticated rule on an `envoy-external` route and no `authentik.rbn/skip-paths` for a caller that lives on the LAN or in the cluster.
+  An in-cluster consumer of a LAN device reaches it through the device's selectorless Service as `<svc>.<ns>.svc` (Home Assistant → `http://hubitat.home-automation.svc`).
+  Stop at `.svc`: a device may treat a `.local` Host specially (the Hubitat hub 302s any `.local` Host to its IP), which rules out `.svc.cluster.local`.
 - TLS terminates at the gateway with a wildcard Let's Encrypt cert (`cert-manager`, DNS-01 via Cloudflare) — apps do not manage certificates.
 
 ## Network policies

@@ -1,8 +1,8 @@
 ---
 # Traefik-era path semantics: pass escaped slashes through untouched and
-# don't merge `//`. Hubitat's Maker API embeds full URLs in paths
-# (`postURL/http://…`) — Envoy's defaults 307-bounce the escaped form, then
-# merge the raw retry into `http:/…`, which the hub 404s. Normalization here
+# don't merge `//`. Kept for compatibility; the original reason (Hubitat's
+# Maker API `postURL/http://…` paths, which Envoy's defaults 307-bounce and
+# then merge into `http:/…`) no longer crosses this gateway. Normalization
 # can't be scoped per-route (it runs before routing), so this is per-gateway.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: ClientTrafficPolicy

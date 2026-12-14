@@ -48,6 +48,8 @@ Two constraints govern the R2 bucket, and violating either is silently destructi
 - Keep RouterOS ≤ **7.21.4 LTS** — 7.23.x is unsupported by the provider.
 - **Wifi self-disconnect**: applying `routeros_wifi` changes from a laptop on the target relay's wifi restarts the wifi controller mid-apply → `connection reset by peer`.
   Use `-target`, or apply from a host that doesn't depend on that relay's wifi.
+- **Overlapping static DNS entries are unordered.**
+  RouterOS 7 does not prefer an exact `routeros_ip_dns_record` over a `match_subdomain` entry that also covers the name (the mikrotik module's `dc-vip-split-horizon` on `<dc-domain>`), so the exact record is not reliably answered; give the name a domain no `match_subdomain` entry covers.
 - BGP timers: pin `keepalive_time` on the RouterOS **connection** resource (not just the template), or Cilium sessions flap with hold-timer-expired.
 - **A failed update still lands in state.**
   When the REST call errors, the provider returns the _planned_ value anyway, so tofu records a change the device never made.
