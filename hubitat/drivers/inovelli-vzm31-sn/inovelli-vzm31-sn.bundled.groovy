@@ -12,8 +12,9 @@
  *     for the specific language governing permissions and limitations under the License.
  *
  *  Standard clusters through the rbn libraries (on/off, level, energy, power) plus Inovelli's private cluster
- *  0xFC31 for parameters and the Zigbee group bindings that make a switch and its bulbs one unit.
- *  Scene-button commands and LED effects on 0xFC31 are not implemented yet and are ignored quietly.
+ *  0xFC31 for parameters, scene buttons, and the Zigbee group bindings that make a switch and its bulbs one unit.
+ *  Scene commands on 0xFC31 become button events (SceneButtons below); LED effects and aux-switch buttons are
+ *  ignored quietly.
  *
  *  Parameters: the device is the source of truth. `refresh` reads every parameter in the table into the
  *  matching `parameter<N>` preference and into state.parameters; Save Preferences writes only the parameters
@@ -32,10 +33,11 @@
  * ver. 0.1.0  2026-10-02 rbn  - standard clusters only
  * ver. 0.1.1  2026-10-02 rbn  - runtime validated on a VZM31-SN (refresh, on/off, physical switch and dim, power ÷10, energy ÷100, 0xFC31 ignored)
  * ver. 0.2.0  2026-10-03 rbn  - parameters as preferences (device is the source of truth); bindGroup/unbindGroup/readBindings for switch-plus-bulbs units
+ * ver. 0.3.0  2026-12-14 rbn  - scene buttons: paddle and config gestures as button events (12 buttons) through rbn.button
  */
 
-static String version() { '0.2.0' }
-static String timeStamp() { '2026/10/03 01:46 PM' }
+static String version() { '0.3.0' }
+static String timeStamp() { '2026/12/14 10:35 AM' }
 @Field static final Boolean _DEBUG = false
 
 import groovy.transform.Field
@@ -49,11 +51,12 @@ import groovy.json.JsonOutput
 deviceType = 'Dimmer'
 @Field static final String DEVICE_TYPE = 'Dimmer'
 
-// #include rbn.common  -- included at line 389
-// #include rbn.switch  -- included at line 1633
-// #include rbn.level  -- included at line 1876
-// #include rbn.meter  -- included at line 2104
-// #include rbn.reporting  -- included at line 2342
+// #include rbn.common  -- included at line 429
+// #include rbn.switch  -- included at line 1673
+// #include rbn.level  -- included at line 1916
+// #include rbn.meter  -- included at line 2144
+// #include rbn.reporting  -- included at line 2382
+// #include rbn.button  -- included at line 2528
 
 @Field static final Integer PRIVATE_CLUSTER = 0xFC31
 @Field static final Map INOVELLI = [mfgCode: '0x122F']
@@ -76,6 +79,26 @@ static Map<String, String> ledColors() {
 }
 
 static Map<String, String> onOff() { return ['0': 'Disabled', '1': 'Enabled'] }
+
+// Scene command 0x00 payload [button, gesture] -> [Hubitat button, event]. Raw buttons: 1 down, 2 up, 3 config
+// (4-6, the aux switch, are not mapped). Gestures: 0 single tap, 1 release, 2 hold, 3..6 two to five taps.
+// Taps 3-5 have no native Hubitat event, so they are `pushed` on button paddle + 3 * (taps - 2): 4-6, 7-9, 10-12.
+@Field static final Integer NUMBER_OF_BUTTONS = 12
+static Map<String, List> sceneButtons() {
+    Map<String, List> table = [:]
+    (1..3).each { Integer paddle ->
+        String b = String.format('%02X', paddle)
+        table["${b}00".toString()] = [paddle, 'pushed']
+        table["${b}01".toString()] = [paddle, 'released']
+        table["${b}02".toString()] = [paddle, 'held']
+        table["${b}03".toString()] = [paddle, 'doubleTapped']
+        (3..5).each { Integer taps ->
+            table["${b}${String.format('%02X', taps + 1)}".toString()] = [paddle + 3 * (taps - 2), 'pushed']
+        }
+    }
+    return table
+}
+@Field static final Map<String, List> SceneButtons = sceneButtons()
 
 // number -> [name, size (bits), default, and one of: options (enum) | range (number); readOnly rows become attributes]
 @Field static final Map<Integer, Map> Parameters = [
@@ -121,12 +144,16 @@ metadata {
         namespace: 'rbn', author: 'John Muchovej', singleThreaded: true)
     {
         capability 'Sensor'
+        capability 'DoubleTapableButton'
+        capability 'HoldableButton'
+        capability 'ReleasableButton'
 
         attribute 'powerSource', 'string'
         attribute 'internalTemp', 'number'
         attribute 'overHeat', 'string'
         attribute 'remoteProtection', 'string'
         attribute 'bindings', 'string'
+        attribute 'supportedButtonValues', 'JSON_OBJECT'
 
         command 'bindGroup', [[name: 'Group id*', type: 'NUMBER', description: 'Zigbee group id (decimal). For a Hubitat group with Zigbee group messaging on, it is the number in the group device\'s DNI Group_<n>']]
         command 'unbindGroup', [[name: 'Group id*', type: 'NUMBER', description: 'Zigbee group id (decimal) to unbind endpoint 2 from']]
@@ -163,6 +190,13 @@ List<String> customRefresh() {
     return cmds
 }
 
+// ----- buttons: announced on install and whenever the driver version changes -----
+
+void customInitEvents(final boolean fullInit = false) {
+    sendNumberOfButtonsEvent(NUMBER_OF_BUTTONS)
+    sendSupportedButtonValuesEvent(['pushed', 'doubleTapped', 'held', 'released'])
+}
+
 // ----- metering scale -----
 
 // 0x0702:0x0000 CurrentSummationDelivered, hundredths of a kWh on this device.
@@ -187,11 +221,17 @@ boolean customParseElectricalMeasureCluster(final Map descMap) {
     return standardParseElectricalMeasureCluster(descMap)
 }
 
-// ----- parameters: 0xFC31 attribute reports and read responses -----
+// ----- 0xFC31: scene commands are buttons; attribute reports and read responses are parameters -----
 
 void customParseInovelliPrivateCluster(final Map descMap) {
     if (descMap.isClusterSpecific == true || descMap.attrInt == null) {
-        logDebug "customParseInovelliPrivateCluster: command 0x${descMap.command} data=${descMap.data} (scene buttons and LED events are not implemented in this version)"
+        List<String> data = (descMap.data ?: []) as List<String>
+        List button = (descMap.command == '00' && data.size() == 2) ? SceneButtons[(data[0] + data[1]).toUpperCase()] : null
+        if (button == null) {
+            logDebug "customParseInovelliPrivateCluster: 0xFC31 command 0x${descMap.command} data=${data} ignored (LED event, aux-switch button, or unknown gesture)"
+            return
+        }
+        sendButtonEvent(button[0] as int, button[1] as String, false)
         return
     }
     if (descMap.value == null) { return }
@@ -2484,3 +2524,88 @@ List<String> configureReporting(String operation, String measurement,  String mi
     } // rbn.reporting#L149
 } // rbn.reporting#L150
 // ~~~~~ end include rbn.reporting ~~~~~
+
+// ~~~~~ start include rbn.button ~~~~~
+library( // rbn.button#L2
+    base: 'driver', author: 'Krassimir Kossev', category: 'zigbee', description: 'Zigbee Button Library', name: 'button', namespace: 'rbn', // rbn.button#L3
+    importUrl: '', documentationLink: '', // rbn.button#L4
+    version: '3.2.0' // rbn.button#L5
+) // rbn.button#L6
+/*
+ *  Zigbee Button Library
+ *
+ *  Licensed Virtual the Apache License, Version 2.0 (the "License"); you may not use this file except
+ *  in compliance with the License. You may obtain a copy of the License at:
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software distributed under the License is distributed
+ *  on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License
+ *  for the specific language governing permissions and limitations under the License.
+ *
+ *  Forked from https://github.com/kkossev/Hubitat (Libraries/buttonLib.groovy) at commit 0bf47407.
+ *  Modified for the rbn namespace: identity changes only.
+ *  Changelog: https://github.com/jmuchovej/homelab/blob/main/hubitat/libraries/button.groovy#L22-L25
+*/
+
+static String buttonLibVersion()   { '3.2.0' } // rbn.button#L28
+static String buttonLibStamp() { '2024/05/24 12:48 PM' } // rbn.button#L29
+
+metadata { // rbn.button#L31
+    capability 'PushableButton' // rbn.button#L32
+    capability 'Momentary' // rbn.button#L33
+
+    preferences { // rbn.button#L42
+
+    } // rbn.button#L44
+} // rbn.button#L45
+
+void sendButtonEvent(int buttonNumber, String buttonState, boolean isDigital=false) { // rbn.button#L47
+    if (buttonState != 'unknown' && buttonNumber != 0) { // rbn.button#L48
+        String descriptionText = "button $buttonNumber was $buttonState" // rbn.button#L49
+        if (isDigital) { descriptionText += ' [digital]' } // rbn.button#L50
+        Map event = [name: buttonState, value: buttonNumber.toString(), data: [buttonNumber: buttonNumber], descriptionText: descriptionText, isStateChange: true, type: isDigital == true ? 'digital' : 'physical'] // rbn.button#L51
+        logInfo "$descriptionText" // rbn.button#L52
+        sendEvent(event) // rbn.button#L53
+    } // rbn.button#L54
+    else { // rbn.button#L55
+        logWarn "sendButtonEvent: UNHANDLED event for button ${buttonNumber}, buttonState=${buttonState}" // rbn.button#L56
+    } // rbn.button#L57
+} // rbn.button#L58
+
+void push() { // rbn.button#L60
+    logDebug 'push momentary' // rbn.button#L61
+    if (this.respondsTo('customPush')) { customPush(); return } // rbn.button#L62
+    logWarn "push() not implemented for ${(DEVICE_TYPE)}" // rbn.button#L63
+} // rbn.button#L64
+
+void push(Object bn) { // rbn.button#L74
+    Integer buttonNumber = bn.toInteger() // rbn.button#L75
+    logDebug "push button $buttonNumber" // rbn.button#L76
+    if (this.respondsTo('customPush')) { customPush(buttonNumber); return } // rbn.button#L77
+    sendButtonEvent(buttonNumber as int, 'pushed', isDigital = true) // rbn.button#L78
+} // rbn.button#L79
+
+void doubleTap(Object bn) { // rbn.button#L81
+    Integer buttonNumber = bn.toInteger() // rbn.button#L82
+    sendButtonEvent(buttonNumber as int, 'doubleTapped', isDigital = true) // rbn.button#L83
+} // rbn.button#L84
+
+void hold(Object bn) { // rbn.button#L86
+    Integer buttonNumber = bn.toInteger() // rbn.button#L87
+    sendButtonEvent(buttonNumber as int, 'held', isDigital = true) // rbn.button#L88
+} // rbn.button#L89
+
+void release(Object bn) { // rbn.button#L91
+    Integer buttonNumber = bn.toInteger() // rbn.button#L92
+    sendButtonEvent(buttonNumber as int, 'released', isDigital = true) // rbn.button#L93
+} // rbn.button#L94
+
+void sendNumberOfButtonsEvent(int numberOfButtons) { // rbn.button#L97
+    sendEvent(name: 'numberOfButtons', value: numberOfButtons, isStateChange: true, type: 'digital') // rbn.button#L98
+} // rbn.button#L99
+
+void sendSupportedButtonValuesEvent(List<String> supportedValues) { // rbn.button#L101
+    sendEvent(name: 'supportedButtonValues', value: JsonOutput.toJson(supportedValues), isStateChange: true, type: 'digital') // rbn.button#L102
+} // rbn.button#L103
+// ~~~~~ end include rbn.button ~~~~~

@@ -120,7 +120,10 @@ Build the list, return or pass it, send once.
 ## Inovelli VZM31-SN: parameters and units
 
 `0xFC31` is Inovelli's private cluster; `ClustersMap` routes it to the driver's `customParseInovelliPrivateCluster()` (the one `rbn` addition to `common`'s map).
-Attribute reports on it are parameters (attribute id == parameter number); cluster-specific commands on it are scene buttons and LED events and are logged at debug and dropped until a driver implements them.
+Attribute reports on it are parameters (attribute id == parameter number); cluster-specific commands on it are scene buttons and LED events.
+Scene command `0x00` carries `[button, gesture]` and is decoded through the driver's `SceneButtons` table into one physical button event (raw buttons 1–3 = down, up, config; the map itself is in `README.md`).
+Everything else on the cluster is logged at debug and produces no event: LED-effect commands, aux-switch buttons (raw 4–6, sent only with parameter 123 on, which the driver does not expose), and any gesture byte outside 0–6.
+The button count and supported values are announced from `customInitEvents()`, which `common` runs on install and on the first parse, `refresh`, `configure`, or `updated` after `version()` changes — there is no Initialize command, and `loadAllDefaults` (which also reaches it) clears `state.parameters`, so never use it to re-announce buttons.
 
 - **The device is the source of truth for parameters.**
   `refresh` reads every row of the driver's `Parameters` table into `settings.parameter<N>` and `state.parameters`; `customUpdated()` writes only parameters whose preference differs from the last value the device reported, then reads them back; there is no `customConfigureDevice()`, so `configure` writes nothing on `0xFC31`.

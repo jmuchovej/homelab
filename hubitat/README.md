@@ -43,6 +43,26 @@ From Home Assistant, control the light through the group device (one multicast m
 
 **Replacing a bulb:** add the new bulb to the same Hubitat group (the app re-sends membership), then `readBindings` on the switch to confirm the two group entries are still present, and paddle test. The switch side needs nothing else.
 
+### Paddle and config buttons
+
+Every gesture on the paddles and the config button is also a button event, in addition to the paddle's own `switch`/`level` behaviour, so an automation can react to a press without taking control away from the switch.
+The driver announces 12 buttons; buttons 1–3 are the device's own numbering, and taps Hubitat has no event for go on extra buttons in the same down, up, config order.
+
+| Gesture        | Down (paddle)        | Up (paddle)          | Config               |
+| -------------- | -------------------- | -------------------- | -------------------- |
+| 1 tap          | `pushed` 1           | `pushed` 2           | `pushed` 3           |
+| 2 taps         | `doubleTapped` 1     | `doubleTapped` 2     | `doubleTapped` 3     |
+| hold / let go  | `held` 1, `released` 1 | `held` 2, `released` 2 | `held` 3, `released` 3 |
+| 3 taps         | `pushed` 4           | `pushed` 5           | `pushed` 6           |
+| 4 taps         | `pushed` 7           | `pushed` 8           | `pushed` 9           |
+| 5 taps         | `pushed` 10          | `pushed` 11          | `pushed` 12          |
+
+- **Single taps are late by the button-press delay**, parameter 50 (default 500 ms): the switch waits that long for a further tap before it reports a single one.
+  Setting parameter 50 to `0 ms` makes single taps immediate and turns multi-taps off.
+- **Scene frames reach the hub only through a binding.** `configure` and `bindGroup` bind endpoint 2's `0xFC31` to the hub; check for an `EP2 0xFC31 -> <hub>` entry in `bindings` if a switch sends no button events.
+- After the driver version changes, the button count is announced on the device's first `refresh`, Configure, Save Preferences, or report.
+- Aux-switch buttons (parameter 123) and LED effects are not mapped and are logged at debug only.
+
 ## Commands
 
 All of these are `uv run --package hubitat -m hubitat <command>` at the repository root; the `just` recipes just save the typing.
