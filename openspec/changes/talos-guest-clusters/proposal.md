@@ -71,7 +71,7 @@ A seventh finding is a tooling detail with a one-line fix: the talosctl in nixpk
 
 ### Modified Capabilities
 
-- `bootstrap`: the "Talos machine-config base" requirement changes from a merge-with-PKI model to a `gen config` patch with the hostname set by a replacement `HostnameConfig` document, public resolvers as nameservers, and the image pinned with a hash; the "Kubernetes cluster seeds from NixOS until Flux syncs" requirement gains the Talos values overlay and the chart-hash ratchet; the "Root just entry point" requirement's recipe lists gain the image and chart refreshes.
+- `bootstrap`: the "Talos machine-config base" requirement changes from a merge-with-PKI model to a `gen config` patch, and new requirements cover the hostname set by a replacement `HostnameConfig` document with public resolvers as nameservers, generation at activation, and the image pinned with a hash; the "Kubernetes cluster seeds from NixOS until Flux syncs" requirement extends to Talos guests, and new requirements add the Talos values overlay and the chart-hash ratchet; the "Root just entry point" requirement's recipe lists gain the image and chart refreshes.
 
 ## Impact
 
