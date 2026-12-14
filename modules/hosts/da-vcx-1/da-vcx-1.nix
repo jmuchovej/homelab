@@ -82,13 +82,9 @@
       <rbn/services/avahi>
       <rbn/services/ldap>
       <rbn/services/zerotier>
-    ];
 
-    provides.to-users = {
-      includes = with den.aspects; [
-        (facter ./facter.json)
-      ];
-    };
+      (den.aspects.facter ./facter.json)
+    ];
 
     nixos = {
       networking.hostId = "fe4ccbf4";

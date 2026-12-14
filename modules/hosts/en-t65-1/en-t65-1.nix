@@ -84,13 +84,9 @@ in
       <rbn/services/kubernetes/server>
       <rbn/services/ldap>
       <rbn/services/zerotier>
-    ];
 
-    provides.to-users = {
-      includes = with den.aspects; [
-        (facter ./facter.json)
-      ];
-    };
+      (den.aspects.facter ./facter.json)
+    ];
 
     nixos = {
       networking.hostId = "6b832704";
