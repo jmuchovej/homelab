@@ -107,14 +107,15 @@ Do not read "compiles" as "works".
 | `meter`     | runtime-verified | VZM31-SN | 2026-10-02 |
 | `reporting` | runtime-verified | VZM31-SN | 2026-10-02 |
 | `xiaomi`    | runtime-verified | Cube     | 2026-10-02 |
-| `button`    | runtime-verified | Cube     | 2026-10-02 |
+| `button`    | runtime-verified | Cube, VZM31-SN | 2026-10-02, 2026-12-14 |
 | `battery`   | runtime-verified | Cube     | 2026-10-02 |
 
 What the VZM31-SN run exercised: driver swap, `refresh` as a single dispatch of four reads, `on`/`off` from the hub, paddle on/off and hold-to-dim as physical events, power (÷10) and energy (÷100) against the raw hex, and Inovelli's private cluster logged as unknown with no error.
 Not exercised: `setLevel` from the hub, because the test switch drives a non-dimmable load; physical level events were seen.
 The 0.2.0 unit run (2026-10-03, device 5 with two Hue bulbs in group 33) added: parameters read into preferences and written only on change, `configure` installing the hub reporting bindings and nothing else, `bindGroup`/`readBindings` with the table read back, paddle control of the bulbs with the hub powered off, Home Assistant driving the group with the switch's bar following, and a double-tap arriving as a quiet scene command.
+The 0.3.0 scene-button run (2026-12-14, device 51) added: 12 buttons and the four supported values announced before any press, Configure leaving an `EP2 0xFC31` binding to the hub beside the unit's group bindings and writing no parameter, and one physical event per gesture — down 1× `pushed 1`, up 1× `pushed 2`, config 1× `pushed 3`, up 2× `doubleTapped 2`, up hold and let go `held 2` then `released 2`, down 3× `pushed 4`, up 4× `pushed 8`, config 5× `pushed 12` — with no warning or error and the paddle still switching and dimming the bulbs.
 What the Cube run exercised, on two paired T1 Pros: pairing onto the driver by fingerprint, Configure as a single dispatch, flip → `pushed`, shake → `doubleTapped`, rotate left → `held`, rotate right → `released`, throw and pick-up as `action` values, `sideUp` tracking, and `battery`/`batteryVoltage` reports parsed from the Xiaomi `0xFCC0` cluster.
-A driver is validated only for the behaviour its row's libraries were exercised on; the Inovelli dimmer driver covers `common`, `switch`, `level`, `meter`, `reporting`, and the Aqara Cube driver covers `common`, `switch`, `xiaomi`, `button`, `battery`.
+A driver is validated only for the behaviour its row's libraries were exercised on; the Inovelli dimmer driver covers `common`, `switch`, `level`, `meter`, `reporting`, `button`, and the Aqara Cube driver covers `common`, `switch`, `xiaomi`, `button`, `battery`.
 
 ## Attribution
 
