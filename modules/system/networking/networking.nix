@@ -1,4 +1,4 @@
-# Base NixOS networking: TCP hardening, firewall, network tools, dynamic gateway.
+# Base NixOS networking: TCP hardening, firewall, network tools.
 # DNS backend and network manager are selected via sub-aspects:
 #   <rbn/system/networking/dns/dnsmasq> or <rbn/system/networking/dns/resolved>
 #   <rbn/system/networking/manager/networkd> or <rbn/system/networking/manager/networkmanager>
@@ -113,86 +113,6 @@
           tcpdump
           traceroute
         ];
-
-        # ── Dynamic gateway discovery ──────────────────────────────────
-        systemd.services.discover-gateway = {
-          description = "Discover default gateway and network device";
-          after = [ "network-online.target" ];
-          wants = [ "network-online.target" ];
-
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-          };
-
-          script =
-            let
-              ip = lib.getExe' pkgs.iproute2 "ip";
-              awk = lib.getExe' pkgs.gawk "awk";
-            in
-            ''
-              set -euo pipefail
-              GATEWAY=$(${ip} route show default | ${awk} '/default/ { print $3; exit }')
-              DEVICE=$(${ip} route show default | ${awk} '/default/ { print $5; exit }')
-
-              if [ -z "$GATEWAY" ]; then
-                echo "Warning: No default gateway found" >&2
-                exit 1
-              fi
-
-              echo "Discovered gateway: $GATEWAY on device: $DEVICE"
-              mkdir -p /run/dynamic-gateway
-              cat > /run/dynamic-gateway/env <<EOF
-              GATEWAY=$GATEWAY
-              DEVICE=$DEVICE
-              EOF
-              chmod 644 /run/dynamic-gateway/env
-            '';
-        };
-
-        systemd.services.dynamic-gateway = {
-          description = "Configure DNS to use default gateway";
-          after = [
-            "network-online.target"
-            "discover-gateway.service"
-          ];
-          wants = [
-            "network-online.target"
-            "discover-gateway.service"
-          ];
-          requires = [ "discover-gateway.service" ];
-
-          serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
-          };
-
-          script = lib.mkDefault ''
-            echo "No DNS backend configured"
-            exit 1
-          '';
-        };
-
-        systemd.services.dynamic-gateway-reload =
-          let
-            systemctl = lib.getExe' pkgs.systemd "systemctl";
-          in
-          {
-            description = "Reload dynamic gateway configuration";
-            serviceConfig.Type = "oneshot";
-            script = ''
-              ${systemctl} restart discover-gateway.service
-              ${systemctl} restart dynamic-gateway.service
-            '';
-          };
-
-        systemd.paths.dynamic-gateway-trigger = {
-          wantedBy = [ "multi-user.target" ];
-          pathConfig = {
-            PathChanged = "/proc/net/route";
-            Unit = "dynamic-gateway-reload.service";
-          };
-        };
       };
 
     # ── darwin networking ──────────────────────────────────────────────

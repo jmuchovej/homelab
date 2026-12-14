@@ -18,6 +18,11 @@ When a concern has interchangeable backends, the base aspect carries shared conf
 
 Small always-on tweaks ride as `provides` on the base aspect (`networking.provides.{static,wol}`).
 
+## DNS upstreams
+
+A host's resolver upstreams are literals from `topology.toml` (its datacenter's lab relay, then Quad9), read the way `time.nix` reads its NTP server, never discovered from the routing table at boot.
+Discovery ran before NetworkManager had a default route, since `NetworkManager-wait-online` is disabled, and failed; dnsmasq `Requires=` the discovery chain, so it never started, and the host had no DNS until someone restarted the chain by hand.
+
 ## Virtualization
 
 - `<rbn/system/virtualization/libvirt>` is the only place NixVirt's module is imported and the only place a hypervisor's libvirt and qemu are chosen: this flake's `pkgs.libvirt` as the daemon (`virtualisation.libvirtd.package`), with every domain's `devices.emulator` set to `virtualisation.libvirtd.qemu.package`.
