@@ -63,7 +63,7 @@ The driver declares `DoubleTapableButton`, `HoldableButton`, and `ReleasableButt
 ## Migration Plan
 
 1. Release the driver (0.3.0) and push it; all ten switches already run the `rbn` driver, so the update applies on save.
-2. Validate on device 51: Initialize, Configure, binding read-back, every gesture in the spec.
+2. Validate on device 51: `refresh`, Configure, binding read-back, every gesture in the spec.
 3. In Home Assistant, delete the stale button entities on devices 4, 49, 50, then reload the Hubitat integration and confirm 12 button entities and `hubitat_event` on device 51.
 4. Configure the remaining nine switches one at a time, with a read-back and one up-tap each.
 
