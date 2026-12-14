@@ -469,7 +469,6 @@ in
                 ]
                 ++ hostname-patches
                 ++ [
-                  "${seed-tree}/cilium-values.talos.yaml"
                   seeds
                   config.sops.templates.${agekey-template}.content
                 ];

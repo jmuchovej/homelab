@@ -45,6 +45,7 @@ Small always-on tweaks ride as `provides` on the base aspect (`networking.provid
 - Three units per guest: `talos-seed-<name>` (dataset, disk when absent, `gen config`, config drive, start), `talos-bootstrap-<name>` (etcd, once), and `talos-apply-<name>` (`apply-config` and the seed manifests, on change).
   Talos creates inline manifests once and never updates them, so the apply unit is the Talos analogue of k3s re-reading its manifests directory.
   The age key is the one secret in the seeds; it exists only after sops runs, so the seed unit appends it to the otherwise store-built inline-manifests patch.
+  A unit's script and `restartTriggers` must reach repo files only through content-addressed store paths (a path literal interpolated, `writeText`, a derivation), never a string built from `inputs.self`: that string is the store path of the whole repo snapshot, which changes with every commit, and as an apply trigger it re-ran `apply-config` on every deploy.
 - Only the seed is a oneshot, because activation waits for oneshots to finish and it is quick.
   Bootstrap and apply are `Type = "simple"`: they loop until the guest answers, and in the activation path that held deploys for as long as the guest was unhealthy.
   deploy-rs then hit its activation timeout, and magic rollback reverts a host whose activation finished after the client stopped waiting.
