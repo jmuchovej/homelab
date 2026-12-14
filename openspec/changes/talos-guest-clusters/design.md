@@ -197,6 +197,7 @@ Apply may run alongside bootstrap, since it waits for the apiserver's `readyz` b
 **Why:** the prototype had the first two but ordered seed after `libvirtd` rather than after `nixvirt`, which races the domain definition.
 The third is what the inline-manifests semantics demand: Talos applies seeds once, so the host must own re-application the way k3s owns its manifests directory, and that is also what makes a Cilium or Flux operator bump a NixOS deploy on both distributions.
 `apply-config` reboots the guest for changes it cannot apply live; a changed rendered config is the same event as a changed `nixos-rebuild`, with the same blast radius.
+Re-applying an unchanged config does not reboot it: on the first guest, two apply runs that pushed the config it had booted with left its uptime level with its qemu process's.
 
 **Alternatives:**
 
@@ -279,7 +280,12 @@ The tunnel keeps the house's address out of the DNS of the cluster most likely t
 **Chosen:** the base sets `virtualisation.libvirtd.qemu.runAsRoot = false` for every hypervisor.
 The Talos domain is a complete NixVirt domain definition, not `templates.linux` with overrides: `q35`, a host-passthrough CPU, one virtio qcow2 disk, the config drive as a read-only cdrom, the `direct` interface from D3, a serial console, a virtio RNG, and this flake's qemu as emulator.
 It defines no graphics, video, sound, input, USB redirection, SPICE channel, or guest-agent channel.
-The disk and the config drive live in the guest's dataset (D13), where libvirt's DAC driver hands them to the qemu account while the guest runs and back to root when it stops; the generated machine config and the talosconfig stay in the root-only `/var/lib/talos/<name>/`, which qemu never opens.
+The USB controller and the memory balloon are declared `model = "none"`, because libvirt adds both otherwise.
+The live domain on the first guest shows what libvirt still adds that the definition cannot remove: q35's PS/2 mouse and keyboard, which only a `ps2` feature switch would drop and NixVirt's generator has no such element; the chipset's iTCO watchdog with `action='reset'`, which q35 always carries; an `<audio type='none'/>` backend, which is not a device; and the SATA controller and PCIe root ports the cdrom and the virtio devices sit on.
+None of them listens on the host, and the guest has no display port.
+The disk and the config drive live in the guest's dataset (D13), where libvirt's DAC driver hands them to the qemu account each time the guest starts; the generated machine config and the talosconfig stay in the root-only `/var/lib/talos/<name>/`, which qemu never opens.
+At stop libvirt gives the disk back to root but leaves the config drive with the qemu account, as it does every read-only disk; the drive stays `0400` either way, so only root and qemu can read it.
+The seed rewrites the config drive on every run by moving a new file into place, so a run while the guest is up leaves a root-owned drive on disk while qemu keeps reading the replaced one; the next start hands the new file over, so the seed never changes the drive's owner itself.
 
 **Why:** the boundary this change sells is qemu, and by default that boundary is a root process presenting a 3D-accelerated display, a sound card, and four USB redirectors to a guest that has no screen.
 `recursiveUpdate` can add to the template but cannot take a device out of it, and the definition a Talos node needs is shorter than the overrides would be.
@@ -311,8 +317,10 @@ The seed unit creates the dataset because `zfs.datasets` is host data an aspect 
 
 - **Config drive and `apply-config` size** → inline manifests push the machine config from 11 KB to a few hundred kilobytes.
   Mitigation: measure on the first seed; if apid rejects it, the Flux operator's CRD-heavy chart moves out of inline manifests into the apply unit's `kubectl apply`, leaving only Cilium inline.
+  Measured on the first guest: 176,963 bytes, which the config drive carries and `apply-config` accepts, so both charts stay inline.
 - **Graceful stop without a guest agent** → `virsh shutdown` sends ACPI.
   Mitigation: verify Talos stops cleanly on the first guest; the fallback is the `qemu-guest-agent` extension, which changes the image and installer references to Image Factory ones, is a one-line pin change plus `update-image`, and adds the agent channel D12 leaves out.
+  Measured on the first guest: ACPI shutdown completes in about 12 seconds, so the agent is not added.
 - **Isolation rules ordered first on a live router** → a wrong match there drops traffic that every later accept would have passed.
   Mitigation: both rules match only a source inside the guest VLAN, which holds nothing until the guest boots, so they are applied before the hypervisor is deployed and the plan is read for exactly that source on exactly two rules.
 - **Unprivileged qemu is host-wide** → the Windows guest's disk ownership, TPM state, and GPU hook were written under root qemu.
@@ -350,10 +358,3 @@ The seed unit creates the dataset because `zfs.datasets` is host data an aspect 
 **Rollback:** remove the guest from host data and redeploy, which undefines the domain, removes the units and the sub-interface, and leaves the dataset, its reservation, and the secrets; `virsh destroy` first if the guest is running.
 Revert the tofu change to drop the VLAN, its isolation rules, and the ports' tagged membership.
 The secrets and the cluster tree are kept until the dataset is destroyed, which is also what returns the reserved space to the pool.
-
-## Open Questions
-
-- **Whether `apply-config` on first activation is a no-op** — the config the guest booted with and the one apply pushes are identical by construction; confirm it reports no change rather than rebooting.
-- **What libvirt still adds to the minimal domain** — NixVirt's generator renders the serial console and expresses `model = "none"` for the USB controller and the memory balloon, so the definition suppresses both.
-  It has no element for q35's implicit PS/2 devices; record what the live XML shows.
-- **Whether libvirt's DAC driver re-owns the read-only config drive** the way it does the disk — the spec's ownership scenario assumes so; if it leaves the drive as root's, the seed unit gives it to the qemu account itself.

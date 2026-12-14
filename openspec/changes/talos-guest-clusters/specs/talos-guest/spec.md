@@ -120,7 +120,7 @@ The Nix store SHALL hold only the non-secret base configuration, the rendered se
 #### Scenario: Config drive is readable only by root and qemu
 
 - **WHEN** the config drive is inspected while the guest runs and again after it is stopped
-- **THEN** it carries no group or world permission either time, and its owner is the account qemu runs as while the guest runs and root otherwise
+- **THEN** it carries no group or world permission either time, and its owner is the account qemu runs as while the guest runs and either that account or root once it has stopped
 
 ### Requirement: Activation brings a new guest to a reconciling cluster
 
