@@ -85,9 +85,12 @@ Why the rules sit where they do:
   The hairpin dst-nat still turns the house's public address into the VIP for it, and the forward drop then catches that, so an isolated VLAN reaches none of the homelab's public hostnames from inside the house.
 - The input drop sits right after `r10_input_loopback_capsman`: the router answers the VLAN with ICMP, and with replies to its own connections, but not through the DNS and NTP accepts that admit `vlan-cidrs`.
 
-Two more places keep an isolated VLAN apart:
+Three more places keep an isolated VLAN apart:
 
 - It is left out of `mdns_repeat_ifaces`, or the router would reflect the homelab's mDNS advertisements into it.
+- It is left out of the ZeroTier instance's `interfaces`, which lists the WAN port and every other VLAN interface instead of `all`.
+  RouterOS's ZeroTier discovers peers by ARP on each listed interface, so `all` had the router probing inside the guest VLAN.
+  Apply changes to the instance from the LAN, not over the ZeroTier session that same instance carries.
 - A switch carries it at L2 only, with no VLAN interface and no address.
   The switch role has no forward filter, so an address there would be an unfiltered second gateway out of the VLAN.
   The other VLANs still get a switch address (`cidrhost(cidr, <relay counter>)`), and the switch forwards between them unfiltered; that predates isolation and is unchanged.

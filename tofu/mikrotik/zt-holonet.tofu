@@ -1,11 +1,15 @@
 resource "zerotier_identity" "this" {}
 
 resource "routeros_zerotier" "zt1" {
-  comment    = "Zerotier: Holonet"
-  identity   = zerotier_identity.this.private_key
-  interfaces = ["all"]
-  name       = "zt1"
-  disabled   = false
+  comment  = "Zerotier: Holonet"
+  identity = zerotier_identity.this.private_key
+  # Never "all": an isolated VLAN must stay out of ZeroTier's ARP peer discovery.
+  interfaces = concat(
+    [var.wan-port],
+    [for k, v in local.vlan-interfaces : routeros_interface_vlan.vlan[k].name if !v.isolated],
+  )
+  name     = "zt1"
+  disabled = false
 }
 
 resource "routeros_zerotier_interface" "holonet" {
