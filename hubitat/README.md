@@ -112,6 +112,8 @@ Do not read "compiles" as "works".
 | `xiaomi`    | runtime-verified | Cube     | 2026-10-02 |
 | `button`    | runtime-verified | Cube, VZM31-SN | 2026-10-02, 2026-12-14 |
 | `battery`   | runtime-verified | Cube     | 2026-10-02 |
+| `temperature` | compile-verified | —      | 2026-12-15 |
+| `humidity`  | compile-verified | —        | 2026-12-15 |
 
 What the VZM31-SN run exercised: driver swap, `refresh` as a single dispatch of four reads, `on`/`off` from the hub, paddle on/off and hold-to-dim as physical events, power (÷10) and energy (÷100) against the raw hex, and Inovelli's private cluster logged as unknown with no error.
 Not exercised: `setLevel` from the hub, because the test switch drives a non-dimmable load; physical level events were seen.
@@ -136,6 +138,8 @@ Per Apache-2.0 §4 those in-file notices are the authoritative record; this tabl
 | `libraries/level.groovy`                             | `Libraries/levelLib.groovy`                          | `0bf47407` | identity only                                              |
 | `libraries/meter.groovy`                             | `Libraries/energyLib.groovy`                         | `0bf47407` | identity only                                              |
 | `libraries/reporting.groovy`                         | `Libraries/reportingLib.groovy`                      | `0bf47407` | identity only                                              |
+| `libraries/temperature.groovy`                       | `Libraries/temperatureLib.groovy`                    | `0bf47407` | identity only                                              |
+| `libraries/humidity.groovy`                          | `Libraries/humidityLib.groovy`                       | `0bf47407` | identity only                                              |
 | `drivers/aqara-cube-t1-pro/aqara-cube-t1-pro.groovy` | `Drivers/Aqara Cube T1 Pro/Aqara_Cube_T1_Pro.groovy` | `0bf47407` | identity only — includes, namespace, `importUrl`           |
 
 "Identity" means: `namespace` set to `rbn`, `name` set to the file's stem, upstream `importUrl`/`documentationLink` cleared, provenance notice added.
