@@ -38,7 +38,7 @@ deviceType = 'ContactSensor'
 
 // #include rbn.common  -- included at line 98
 // #include rbn.xiaomi  -- included at line 1350
-// #include rbn.battery  -- included at line 1694
+// #include rbn.battery  -- included at line 1698
 
 metadata {
     definition(
@@ -1591,104 +1591,108 @@ public void parseXiaomiClusterSingeTag(final Integer tag, final Object value) { 
 
 void parseXiaomiLegacyStruct(final Map descMap) { // rbn.xiaomi#L263
     String hex = (descMap.value ?: '') as String // rbn.xiaomi#L264
-    if (!hex.startsWith('0121') && hex.length() > 6 && hex.substring(2).startsWith('0121')) { hex = hex.substring(2) } // rbn.xiaomi#L265
-    final Map<Integer, Object> tags = decodeXiaomiTags(hex) // rbn.xiaomi#L266
-    logDebug "parseXiaomiLegacyStruct: 0x${descMap.attrId} tags=${tags}" // rbn.xiaomi#L267
-    if (tags[0x01] != null) { // rbn.xiaomi#L268
-        final int tenths = Math.round((tags[0x01] as Integer) / 100.0) as int // rbn.xiaomi#L269
-        if (this.respondsTo('sendBatteryVoltageEvent')) { // rbn.xiaomi#L270
-            sendBatteryVoltageEvent(tenths) // rbn.xiaomi#L271
-            if (settings.voltageToPercent) { sendBatteryVoltageEvent(tenths, true) } // rbn.xiaomi#L272
-        } // rbn.xiaomi#L273
-        else { logDebug "parseXiaomiLegacyStruct: battery ${tags[0x01]} mV (no battery library included)" } // rbn.xiaomi#L274
-    } // rbn.xiaomi#L275
-    parseXiaomiClusterTags(tags) // rbn.xiaomi#L276
-    if (this.respondsTo('customParseXiaomiLegacyTags')) { customParseXiaomiLegacyTags(tags) } // rbn.xiaomi#L277
-} // rbn.xiaomi#L278
+    if (descMap.encoding == '42') { // rbn.xiaomi#L265
+        final String raw = (descMap.raw ?: '') as String // rbn.xiaomi#L266
+        final int at = raw.indexOf(descMap.attrId.substring(2) + descMap.attrId.substring(0, 2) + '41') // rbn.xiaomi#L267
+        hex = at < 0 ? '' : raw.substring(at + 8, Math.min(raw.length(), at + 8 + 2 * Integer.parseInt(raw.substring(at + 6, at + 8), 16))) // rbn.xiaomi#L268
+    } // rbn.xiaomi#L269
+    final Map<Integer, Object> tags = decodeXiaomiTags(hex) // rbn.xiaomi#L270
+    logDebug "parseXiaomiLegacyStruct: 0x${descMap.attrId} tags=${tags}" // rbn.xiaomi#L271
+    if (tags[0x01] != null) { // rbn.xiaomi#L272
+        final int tenths = Math.round((tags[0x01] as Integer) / 100.0) as int // rbn.xiaomi#L273
+        if (this.respondsTo('sendBatteryVoltageEvent')) { // rbn.xiaomi#L274
+            sendBatteryVoltageEvent(tenths) // rbn.xiaomi#L275
+            if (settings.voltageToPercent) { sendBatteryVoltageEvent(tenths, true) } // rbn.xiaomi#L276
+        } // rbn.xiaomi#L277
+        else { logDebug "parseXiaomiLegacyStruct: battery ${tags[0x01]} mV (no battery library included)" } // rbn.xiaomi#L278
+    } // rbn.xiaomi#L279
+    parseXiaomiClusterTags(tags) // rbn.xiaomi#L280
+    if (this.respondsTo('customParseXiaomiLegacyTags')) { customParseXiaomiLegacyTags(tags) } // rbn.xiaomi#L281
+} // rbn.xiaomi#L282
 
-private static BigInteger readBigIntegerBytes(final ByteArrayInputStream stream, final int length) { // rbn.xiaomi#L284
-    final byte[] byteArr = new byte[length] // rbn.xiaomi#L285
-    stream.read(byteArr, 0, length) // rbn.xiaomi#L286
-    BigInteger bigInt = BigInteger.ZERO // rbn.xiaomi#L287
-    for (int i = byteArr.length - 1; i >= 0; i--) { // rbn.xiaomi#L288
-        bigInt |= (BigInteger.valueOf((byteArr[i] & 0xFF) << (8 * i))) // rbn.xiaomi#L289
-    } // rbn.xiaomi#L290
-    return bigInt // rbn.xiaomi#L291
-} // rbn.xiaomi#L292
+private static BigInteger readBigIntegerBytes(final ByteArrayInputStream stream, final int length) { // rbn.xiaomi#L288
+    final byte[] byteArr = new byte[length] // rbn.xiaomi#L289
+    stream.read(byteArr, 0, length) // rbn.xiaomi#L290
+    BigInteger bigInt = BigInteger.ZERO // rbn.xiaomi#L291
+    for (int i = byteArr.length - 1; i >= 0; i--) { // rbn.xiaomi#L292
+        bigInt |= (BigInteger.valueOf((byteArr[i] & 0xFF) << (8 * i))) // rbn.xiaomi#L293
+    } // rbn.xiaomi#L294
+    return bigInt // rbn.xiaomi#L295
+} // rbn.xiaomi#L296
 
-private Map<Integer, Object> decodeXiaomiTags(final String hexString) { // rbn.xiaomi#L299
-    try { // rbn.xiaomi#L300
-        final Map<Integer, Object> results = [:] // rbn.xiaomi#L301
-        final byte[] bytes = HexUtils.hexStringToByteArray(hexString) // rbn.xiaomi#L302
-        new ByteArrayInputStream(bytes).withCloseable { final stream -> // rbn.xiaomi#L303
-            while (stream.available() > 2) { // rbn.xiaomi#L304
-                int tag = stream.read() // rbn.xiaomi#L305
-                int dataType = stream.read() // rbn.xiaomi#L306
-                Object value // rbn.xiaomi#L307
-                if (dataType in [0x41, 0x42]) { // rbn.xiaomi#L308
-                    int length = stream.read() // rbn.xiaomi#L309
-                    byte[] byteArr = new byte[length] // rbn.xiaomi#L310
-                    stream.read(byteArr, 0, length) // rbn.xiaomi#L311
-                    value = new String(byteArr) // rbn.xiaomi#L312
-                } else { // rbn.xiaomi#L313
-                    int length = DataType.getLength(dataType) // rbn.xiaomi#L314
-                    value = readBigIntegerBytes(stream, length) // rbn.xiaomi#L315
-                } // rbn.xiaomi#L316
-                results[tag] = value // rbn.xiaomi#L317
-            } // rbn.xiaomi#L318
-        } // rbn.xiaomi#L319
-        return results // rbn.xiaomi#L320
-    } // rbn.xiaomi#L321
-    catch (e) { // rbn.xiaomi#L322
-        if (settings.logEnable) { "${device.displayName} decodeXiaomiTags: ${e}" } // rbn.xiaomi#L323
-        return [:] // rbn.xiaomi#L324
+private Map<Integer, Object> decodeXiaomiTags(final String hexString) { // rbn.xiaomi#L303
+    try { // rbn.xiaomi#L304
+        final Map<Integer, Object> results = [:] // rbn.xiaomi#L305
+        final byte[] bytes = HexUtils.hexStringToByteArray(hexString) // rbn.xiaomi#L306
+        new ByteArrayInputStream(bytes).withCloseable { final stream -> // rbn.xiaomi#L307
+            while (stream.available() > 2) { // rbn.xiaomi#L308
+                int tag = stream.read() // rbn.xiaomi#L309
+                int dataType = stream.read() // rbn.xiaomi#L310
+                Object value // rbn.xiaomi#L311
+                if (dataType in [0x41, 0x42]) { // rbn.xiaomi#L312
+                    int length = stream.read() // rbn.xiaomi#L313
+                    byte[] byteArr = new byte[length] // rbn.xiaomi#L314
+                    stream.read(byteArr, 0, length) // rbn.xiaomi#L315
+                    value = new String(byteArr) // rbn.xiaomi#L316
+                } else { // rbn.xiaomi#L317
+                    int length = DataType.getLength(dataType) // rbn.xiaomi#L318
+                    value = readBigIntegerBytes(stream, length) // rbn.xiaomi#L319
+                } // rbn.xiaomi#L320
+                results[tag] = value // rbn.xiaomi#L321
+            } // rbn.xiaomi#L322
+        } // rbn.xiaomi#L323
+        return results // rbn.xiaomi#L324
     } // rbn.xiaomi#L325
-} // rbn.xiaomi#L326
+    catch (e) { // rbn.xiaomi#L326
+        if (settings.logEnable) { "${device.displayName} decodeXiaomiTags: ${e}" } // rbn.xiaomi#L327
+        return [:] // rbn.xiaomi#L328
+    } // rbn.xiaomi#L329
+} // rbn.xiaomi#L330
 
-List<String> refreshXiaomi() { // rbn.xiaomi#L328
-    List<String> cmds = [] // rbn.xiaomi#L329
-    if (cmds == []) { cmds = ['delay 299'] } // rbn.xiaomi#L330
-    return cmds // rbn.xiaomi#L331
-} // rbn.xiaomi#L332
+List<String> refreshXiaomi() { // rbn.xiaomi#L332
+    List<String> cmds = [] // rbn.xiaomi#L333
+    if (cmds == []) { cmds = ['delay 299'] } // rbn.xiaomi#L334
+    return cmds // rbn.xiaomi#L335
+} // rbn.xiaomi#L336
 
-List<String> configureXiaomi() { // rbn.xiaomi#L334
-    List<String> cmds = [] // rbn.xiaomi#L335
-    logDebug "configureXiaomi() : ${cmds}" // rbn.xiaomi#L336
-    if (cmds == []) { cmds = ['delay 299'] } // rbn.xiaomi#L337
-    return cmds // rbn.xiaomi#L338
-} // rbn.xiaomi#L339
+List<String> configureXiaomi() { // rbn.xiaomi#L338
+    List<String> cmds = [] // rbn.xiaomi#L339
+    logDebug "configureXiaomi() : ${cmds}" // rbn.xiaomi#L340
+    if (cmds == []) { cmds = ['delay 299'] } // rbn.xiaomi#L341
+    return cmds // rbn.xiaomi#L342
+} // rbn.xiaomi#L343
 
-List<String> initializeXiaomi() { // rbn.xiaomi#L341
-    List<String> cmds = [] // rbn.xiaomi#L342
-    logDebug "initializeXiaomi() : ${cmds}" // rbn.xiaomi#L343
-    if (cmds == []) { cmds = ['delay 299',] } // rbn.xiaomi#L344
-    return cmds // rbn.xiaomi#L345
-} // rbn.xiaomi#L346
-
-void initVarsXiaomi(boolean fullInit=false) { // rbn.xiaomi#L348
-    logDebug "initVarsXiaomi(${fullInit})" // rbn.xiaomi#L349
+List<String> initializeXiaomi() { // rbn.xiaomi#L345
+    List<String> cmds = [] // rbn.xiaomi#L346
+    logDebug "initializeXiaomi() : ${cmds}" // rbn.xiaomi#L347
+    if (cmds == []) { cmds = ['delay 299',] } // rbn.xiaomi#L348
+    return cmds // rbn.xiaomi#L349
 } // rbn.xiaomi#L350
 
-void initEventsXiaomi(boolean fullInit=false) { // rbn.xiaomi#L352
-    logDebug "initEventsXiaomi(${fullInit})" // rbn.xiaomi#L353
+void initVarsXiaomi(boolean fullInit=false) { // rbn.xiaomi#L352
+    logDebug "initVarsXiaomi(${fullInit})" // rbn.xiaomi#L353
 } // rbn.xiaomi#L354
 
-List<String> standardAqaraBlackMagic() { // rbn.xiaomi#L356
-    return [] // rbn.xiaomi#L357
+void initEventsXiaomi(boolean fullInit=false) { // rbn.xiaomi#L356
+    logDebug "initEventsXiaomi(${fullInit})" // rbn.xiaomi#L357
+} // rbn.xiaomi#L358
 
-    List<String> cmds = [] // rbn.xiaomi#L359
-    if (isAqaraTVOC_OLD() || isAqaraTRV_OLD()) { // rbn.xiaomi#L360
-        cmds += ["he raw 0x${device.deviceNetworkId} 0 0 0x8002 {40 00 00 00 00 40 8f 5f 11 52 52 00 41 2c 52 00 00} {0x0000}", 'delay 200',] // rbn.xiaomi#L361
-        cmds += "zdo bind 0x${device.deviceNetworkId} 0x01 0x01 0xFCC0 {${device.zigbeeId}} {}" // rbn.xiaomi#L362
-        cmds += "zdo bind 0x${device.deviceNetworkId} 0x01 0x01 0x0406 {${device.zigbeeId}} {}" // rbn.xiaomi#L363
-        cmds += zigbee.readAttribute(0x0001, 0x0020, [:], delay = 200) // rbn.xiaomi#L364
-        if (isAqaraTVOC_OLD()) { // rbn.xiaomi#L365
-            cmds += zigbee.readAttribute(0xFCC0, [0x0102, 0x010C], [mfgCode: 0x115F], delay = 200) // rbn.xiaomi#L366
-        } // rbn.xiaomi#L367
-        logDebug 'standardAqaraBlackMagic()' // rbn.xiaomi#L368
-    } // rbn.xiaomi#L369
-    return cmds // rbn.xiaomi#L370
-} // rbn.xiaomi#L371
+List<String> standardAqaraBlackMagic() { // rbn.xiaomi#L360
+    return [] // rbn.xiaomi#L361
+
+    List<String> cmds = [] // rbn.xiaomi#L363
+    if (isAqaraTVOC_OLD() || isAqaraTRV_OLD()) { // rbn.xiaomi#L364
+        cmds += ["he raw 0x${device.deviceNetworkId} 0 0 0x8002 {40 00 00 00 00 40 8f 5f 11 52 52 00 41 2c 52 00 00} {0x0000}", 'delay 200',] // rbn.xiaomi#L365
+        cmds += "zdo bind 0x${device.deviceNetworkId} 0x01 0x01 0xFCC0 {${device.zigbeeId}} {}" // rbn.xiaomi#L366
+        cmds += "zdo bind 0x${device.deviceNetworkId} 0x01 0x01 0x0406 {${device.zigbeeId}} {}" // rbn.xiaomi#L367
+        cmds += zigbee.readAttribute(0x0001, 0x0020, [:], delay = 200) // rbn.xiaomi#L368
+        if (isAqaraTVOC_OLD()) { // rbn.xiaomi#L369
+            cmds += zigbee.readAttribute(0xFCC0, [0x0102, 0x010C], [mfgCode: 0x115F], delay = 200) // rbn.xiaomi#L370
+        } // rbn.xiaomi#L371
+        logDebug 'standardAqaraBlackMagic()' // rbn.xiaomi#L372
+    } // rbn.xiaomi#L373
+    return cmds // rbn.xiaomi#L374
+} // rbn.xiaomi#L375
 // ~~~~~ end include rbn.xiaomi ~~~~~
 
 // ~~~~~ start include rbn.battery ~~~~~

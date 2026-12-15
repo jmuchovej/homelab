@@ -262,7 +262,11 @@ public void parseXiaomiClusterSingeTag(final Integer tag, final Object value) {
 // 0xFCC0:0x00F7, sent on the device's own check-in. Routed here from rbn.common's standardParseBasicCluster().
 void parseXiaomiLegacyStruct(final Map descMap) {
     String hex = (descMap.value ?: '') as String
-    if (!hex.startsWith('0121') && hex.length() > 6 && hex.substring(2).startsWith('0121')) { hex = hex.substring(2) }    // leading length byte
+    if (descMap.encoding == '42') {    // a primary 0xFF01 keeps the description's character value; its bytes follow <attrId LE> 41 <length> in raw
+        final String raw = (descMap.raw ?: '') as String
+        final int at = raw.indexOf(descMap.attrId.substring(2) + descMap.attrId.substring(0, 2) + '41')
+        hex = at < 0 ? '' : raw.substring(at + 8, Math.min(raw.length(), at + 8 + 2 * Integer.parseInt(raw.substring(at + 6, at + 8), 16)))
+    }
     final Map<Integer, Object> tags = decodeXiaomiTags(hex)
     logDebug "parseXiaomiLegacyStruct: 0x${descMap.attrId} tags=${tags}"
     if (tags[0x01] != null) {
