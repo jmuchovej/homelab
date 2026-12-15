@@ -69,6 +69,7 @@
     includes = [
       <rbn/system/fonts>
       <rbn/programs/security/onepassword>
+      <rbn/programs/security/onepassword/system>
       <rbn/programs/security/proton>
     ];
   };

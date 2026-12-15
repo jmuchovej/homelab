@@ -19,9 +19,6 @@
 
     _.onepassword = {
       dock.key = "1Password";
-      # NOT `hm`, despite the hm install below: 1Password refuses to run
-      # outside /Applications and copies itself there on first launch, so the
-      # hm/Nix Apps copies are never the live one.
       dock.source = "root-apps";
 
       includes = [
@@ -29,23 +26,19 @@
         (rbn-policies.when-desktop "onepassword" {
           includes = [ (den.batteries.unfree [ "1password" ]) ];
 
-          hm-macos = { config, pkgs, ... }: {
+          hm-macos = { config, ... }: {
             home.file.".1password/agent.sock".source =
               config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock";
 
-            programs.git.settings.gpg.ssh.program =
-              "${pkgs._1password-gui}/Applications/1Password.app/Contents/MacOS/op-ssh-sign";
+            programs.git.settings.gpg.ssh.program = "/Applications/1Password.app/Contents/MacOS/op-ssh-sign";
           };
 
           hm-linux = { pkgs, ... }: {
-            programs.git.settings.gpg.ssh.program = "${pkgs._1password-gui}/bin/op-ssh-sign";
+            programs.git.settings.gpg.ssh.program = "${pkgs._1password-gui-beta}/bin/op-ssh-sign";
           };
 
-          hm = { pkgs, ... }: {
-            home = {
-              packages = [ pkgs._1password-gui ];
-              sessionVariables.SSH_AUTH_SOCK = "$HOME/.1password/agent.sock";
-            };
+          hm = {
+            home.sessionVariables.SSH_AUTH_SOCK = "$HOME/.1password/agent.sock";
 
             mcp-servers.settings.servers = {
               "1password" = {
@@ -55,15 +48,26 @@
             };
           };
 
-          os = { pkgs, ... }: {
-            environment.systemPackages = [ pkgs._1password-gui ];
-          };
-
           macos.homebrew.masApps = {
             # "1Password for Safari" = 1569813296;
           };
         })
       ];
+
+      _.system = {
+        includes = [ (den.batteries.unfree [ "1password" ]) ];
+
+        os = { pkgs, ... }: {
+          programs._1password-gui = {
+            enable = true;
+            package = pkgs._1password-gui-beta;
+          };
+        };
+
+        nixos = { host, lib, ... }: {
+          programs._1password-gui.polkitPolicyOwners = lib.attrNames host.users;
+        };
+      };
 
       _.cli = {
         includes = [ (den.batteries.unfree [ "1password-cli" ]) ];

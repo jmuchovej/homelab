@@ -42,6 +42,13 @@ Current categories: `browsers/`, `desktop/`, `development/` (language toolchains
   Outside the gate it is inert data on hosts that render no dock.
   `dock.source` names where the app is **launched from**, which is not always where the aspect installs it: an app that relocates itself into `/Applications` on first launch (1Password does, and refuses to run anywhere else) is `root-apps` however it was installed.
   Which group an app sits in, and in what order, is the user's call — see `users/AGENTS.md`.
+- **1Password installs once, through the system modules.**
+  `_.onepassword._.system` enables `programs._1password-gui` with the beta package (nixpkgs' module on NixOS, nix-darwin's on macOS), and only the host-side `desktop` suite includes it.
+  On macOS that module rsyncs the bundle into `/Applications/1Password.app`, the only path 1Password runs from; home-manager can only install under `$HOME`, and any other copy is one 1Password relocates itself out of.
+  On NixOS the module adds what a bare `systemPackages` install lacks: the setgid `1Password-BrowserSupport` wrapper for the browser extension, and `polkitPolicyOwners` for system-auth unlock.
+  The system half is its own sub-aspect because `suite/common`, which users include, also carries `onepassword`: `programs._1password-gui.package` accepts one definition, and a desktop host would otherwise get it from both its own tree and the user's.
+  Home-manager keeps only `gpg.ssh.program`, the `op-ssh-sign` of the running app: `/Applications/1Password.app` on macOS, the beta package's `bin/` on Linux.
+  Where the gate is off (servers, standalone HPC homes) it stays unset and `_.cli` falls back to `ssh-keygen`, which signs through a forwarded agent.
 - Per-user identity (git user.name etc.) currently lives inline in program aspects — acceptable while there's effectively one human user; revisit if that changes.
 - **Zed's settings, keymap, and tasks are data files** (`editors/zed-{settings,keybinds,tasks}.json`), read by `lib.importJSON` in `editors/zed.nix`.
   They must stay strict JSON — no comments, no trailing commas — because `builtins.fromJSON` rejects both; `.zed/settings.json` maps them to Zed's schemas as JSON (not JSONC) so the editor flags either.
