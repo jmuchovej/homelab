@@ -19,10 +19,11 @@
  *  configuration, so `configure` sends nothing. Health status relies on the activity check at a 1-hour interval.
  *
  * ver. 0.1.0  2026-12-14 rbn  - contact, battery from the 0xFF01 struct, activity health check
+ * ver. 0.1.1  2026-12-15 rbn  - runtime validated on an MCCGQ11LM (contact, struct battery and contact in both arrival forms, refresh, configure, health offline/online)
  */
 
-static String version() { '0.1.0' }
-static String timeStamp() { '2026/12/14 12:00 PM' }
+static String version() { '0.1.1' }
+static String timeStamp() { '2026/12/15 01:46 PM' }
 @Field static final Boolean _DEBUG = false
 
 import groovy.transform.Field
@@ -36,9 +37,9 @@ import groovy.json.JsonOutput
 deviceType = 'ContactSensor'
 @Field static final String DEVICE_TYPE = 'ContactSensor'
 
-// #include rbn.common  -- included at line 98
-// #include rbn.xiaomi  -- included at line 1350
-// #include rbn.battery  -- included at line 1698
+// #include rbn.common  -- included at line 99
+// #include rbn.xiaomi  -- included at line 1351
+// #include rbn.battery  -- included at line 1699
 
 metadata {
     definition(

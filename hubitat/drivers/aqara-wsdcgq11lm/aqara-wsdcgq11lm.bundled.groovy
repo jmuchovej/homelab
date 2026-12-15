@@ -19,10 +19,11 @@
  *  configuration, so `configure` sends nothing. Health status relies on the activity check at a 1-hour interval.
  *
  * ver. 0.1.0  2026-12-14 rbn  - temperature, humidity, pressure (hPa), battery from the 0xFF01 struct, activity health check
+ * ver. 0.1.1  2026-12-15 rbn  - runtime validated on a WSDCGQ11LM (temperature with offset, humidity, pressure 998 hPa, struct battery, refresh, configure)
  */
 
-static String version() { '0.1.0' }
-static String timeStamp() { '2026/12/14 12:00 PM' }
+static String version() { '0.1.1' }
+static String timeStamp() { '2026/12/15 01:46 PM' }
 @Field static final Boolean _DEBUG = false
 
 import groovy.transform.Field
@@ -36,11 +37,11 @@ import groovy.json.JsonOutput
 deviceType = 'THSensor'
 @Field static final String DEVICE_TYPE = 'THSensor'
 
-// #include rbn.common  -- included at line 97
-// #include rbn.xiaomi  -- included at line 1349
-// #include rbn.battery  -- included at line 1697
-// #include rbn.temperature  -- included at line 1855
-// #include rbn.humidity  -- included at line 1966
+// #include rbn.common  -- included at line 98
+// #include rbn.xiaomi  -- included at line 1350
+// #include rbn.battery  -- included at line 1698
+// #include rbn.temperature  -- included at line 1856
+// #include rbn.humidity  -- included at line 1967
 
 metadata {
     definition(

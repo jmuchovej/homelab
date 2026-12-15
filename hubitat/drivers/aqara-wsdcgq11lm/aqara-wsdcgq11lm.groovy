@@ -19,10 +19,11 @@
  *  configuration, so `configure` sends nothing. Health status relies on the activity check at a 1-hour interval.
  *
  * ver. 0.1.0  2026-12-14 rbn  - temperature, humidity, pressure (hPa), battery from the 0xFF01 struct, activity health check
+ * ver. 0.1.1  2026-12-15 rbn  - runtime validated on a WSDCGQ11LM (temperature with offset, humidity, pressure 998 hPa, struct battery, refresh, configure)
  */
 
-static String version() { '0.1.0' }
-static String timeStamp() { '2026/12/14 12:00 PM' }
+static String version() { '0.1.1' }
+static String timeStamp() { '2026/12/15 01:46 PM' }
 @Field static final Boolean _DEBUG = false
 
 import groovy.transform.Field
