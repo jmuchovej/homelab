@@ -1,16 +1,21 @@
-{ den, ... }: {
+{ den, rbn-policies, ... }: {
   rbn.programs._.social = {
     _.beeper = {
       dock.key = "Beeper Desktop";
       dock.source = "hm";
 
-      includes = [ (den.batteries.unfree [ "beeper" ]) ];
+      includes = [
+        (rbn-policies.when-desktop "beeper" {
+          includes = [ (den.batteries.unfree [ "beeper" ]) ];
+
+          hm = { pkgs, ... }: {
+            home.packages = [ pkgs.beeper ];
+          };
+        })
+      ];
 
       hm = { pkgs, ... }: {
-        home.packages = [
-          pkgs.beeper
-          pkgs.beeper-bridge-manager
-        ];
+        home.packages = [ pkgs.beeper-bridge-manager ];
       };
     };
 
@@ -18,24 +23,32 @@
       dock.key = "zoom.us";
       dock.source = "hm";
 
-      includes = [ (den.batteries.unfree [ "zoom" ]) ];
+      includes = [
+        (rbn-policies.when-desktop "zoom" {
+          includes = [ (den.batteries.unfree [ "zoom" ]) ];
 
-      hm = { pkgs, ... }: {
-        home.packages = [ pkgs.zoom-us ];
-      };
-
-      # macos.homebrew.casks = [ "zoom" ];
+          hm = { pkgs, ... }: {
+            home.packages = [ pkgs.zoom-us ];
+          };
+        })
+      ];
     };
 
     _.zulip = {
       dock.key = "Zulip";
       dock.source = "brew";
 
-      hm-linux = { pkgs, ... }: {
-        home.packages = [ pkgs.zulip ];
-      };
+      includes = [
+        (rbn-policies.when-desktop "zulip" {
+          hm-linux = { pkgs, ... }: {
+            home.packages = [ pkgs.zulip ];
+          };
 
-      macos.homebrew.casks = [ "zulip" ];
+          macos = _: {
+            homebrew.casks = [ "zulip" ];
+          };
+        })
+      ];
     };
   };
 }

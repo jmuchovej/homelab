@@ -1,3 +1,4 @@
+{ rbn-policies, ... }:
 {
   rbn.programs._.browsers = {
     macos = _: {
@@ -10,89 +11,113 @@
       dock.key = "Arc";
       dock.source = "brew";
 
-      macos.homebrew.casks = [ "arc" ];
+      includes = [
+        (rbn-policies.when-desktop "arc" {
+          macos.homebrew.casks = [ "arc" ];
+        })
+      ];
     };
 
     _.brave = {
       dock.key = "Brave Browser";
       dock.source = "brew";
 
-      hm-linux = _: {
-        programs.brave.enable = true;
-      };
+      includes = [
+        (rbn-policies.when-desktop "brave" {
+          hm-linux = _: {
+            programs.brave.enable = true;
+          };
 
-      macos.homebrew.casks = [ "brave-browser" ];
+          macos.homebrew.casks = [ "brave-browser" ];
+        })
+      ];
     };
 
     _.firefox = {
       dock.key = "Firefox Developer Edition";
       dock.source = "brew";
 
-      hm-linux = { pkgs, ... }: {
-        programs.firefox.package = pkgs.firefox-devedition;
-      };
+      includes = [
+        (rbn-policies.when-desktop "firefox" {
+          hm-linux = { pkgs, ... }: {
+            programs.firefox.package = pkgs.firefox-devedition;
+          };
 
-      hm-macos = {
-        # Installed via Brew's `firefox@developer-edition`
-        programs.firefox.package = null;
-      };
+          hm-macos = {
+            # Installed via Brew's `firefox@developer-edition`
+            programs.firefox.package = null;
+          };
 
-      macos.homebrew.casks = [ "firefox@developer-edition" ];
+          macos.homebrew.casks = [ "firefox@developer-edition" ];
 
-      hm = { config, user, ... }: {
-        programs.firefox = {
-          enable = true;
+          hm = { config, user, ... }: {
+            programs.firefox = {
+              enable = true;
 
-          profiles = {
-            "dev-edition-default" = {
-              id = 0;
-              path = user.name;
-            };
+              profiles = {
+                "dev-edition-default" = {
+                  id = 0;
+                  path = user.name;
+                };
 
-            ${user.name} = {
-              inherit (import ./_browsers/firefox-profile.nix { inherit config; })
-                extensions
-                search
-                settings
-                ;
-              id = 1;
+                ${user.name} = {
+                  inherit (import ./_browsers/firefox-profile.nix { inherit config; })
+                    extensions
+                    search
+                    settings
+                    ;
+                  id = 1;
+                };
+              };
             };
           };
-        };
-      };
+        })
+      ];
     };
 
     _.google-chrome = {
       dock.key = "Google Chrome";
       dock.source = "brew";
 
-      hm-linux = _: {
-        programs.google-chrome.enable = true;
-      };
+      includes = [
+        (rbn-policies.when-desktop "google-chrome" {
+          hm-linux = _: {
+            programs.google-chrome.enable = true;
+          };
 
-      macos.homebrew.casks = [ "google-chrome" ];
+          macos.homebrew.casks = [ "google-chrome" ];
+        })
+      ];
     };
 
     _.vivaldi = {
       dock.key = "Vivaldi";
       dock.source = "brew";
 
-      hm-linux = _: {
-        programs.vivaldi.enable = true;
-      };
+      includes = [
+        (rbn-policies.when-desktop "vivaldi" {
+          hm-linux = _: {
+            programs.vivaldi.enable = true;
+          };
 
-      macos.homebrew.casks = [ "vivaldi" ];
+          macos.homebrew.casks = [ "vivaldi" ];
+        })
+      ];
     };
 
     _.zen = {
       dock.key = "Zen";
       dock.source = "brew";
 
-      hm-linux = { pkgs, ... }: {
-        home.packages = [ pkgs.zen-browser ];
-      };
+      includes = [
+        (rbn-policies.when-desktop "zen" {
+          hm-linux = { pkgs, ... }: {
+            home.packages = [ pkgs.zen-browser ];
+          };
 
-      # macos.homebrew.casks = [ "zen-browser" ];
+          # macos.homebrew.casks = [ "zen-browser" ];
+        })
+      ];
     };
   };
 }

@@ -15,7 +15,7 @@ If the guidance you are about to write is "when working in this repo, do X", it 
 
 ## Layout
 
-One file per harness, each defining `rbn.programs._.ai-tools._.<harness>` with `_.cli` and `_.desktop` sub-aspects:
+One file per harness, each defining `rbn.programs._.ai-tools._.<harness>` with a `_.cli` sub-aspect (`lab` includes `<…/claude/cli>` alone); a desktop app the harness aspect installs is gated inline with `when-desktop`:
 
 | File           | Aspect                         |
 | -------------- | ------------------------------ |

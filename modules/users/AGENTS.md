@@ -9,7 +9,7 @@ One file per user.
 Each defines:
 
 - **`den.aspects.<user>`** — identity (`meta.{email,fullname,username}`), batteries (`<den/primary-user>`, `den.batteries.user-shell "zsh"`), a suite, and the user's program selection.
-  Desktop-only programs ride a parametric include guarded on `host.desktop or false`.
+  Desktop-only programs are listed like any other: each GUI aspect gates itself on `host.desktop` (`den-style.md`), so a user file never wraps an include in `when-desktop`.
 - **Host membership** — `den.hosts.<system>.<host>.users.<user> = { };` declared HERE (the user file), not in `hosts/`.
   Commented-out memberships are deliberate toggles.
 - **Dock layout** — on the host-user entry (`den.hosts.<system>.<host>.users.<user>.dock`), one attrset per group: `dock.<group> = { order; apps = [ … ]; }`.

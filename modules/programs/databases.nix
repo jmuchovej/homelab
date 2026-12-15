@@ -1,15 +1,20 @@
-_: {
+{ rbn-policies, ... }:
+{
   rbn.programs._.databases = {
-    _.beekeeper = {
-      hm = { pkgs, ... }: {
-        home.packages = [ pkgs.beekeeper-studio ];
-      };
-    };
+    _.beekeeper.includes = [
+      (rbn-policies.when-desktop "beekeeper" {
+        hm = { pkgs, ... }: {
+          home.packages = [ pkgs.beekeeper-studio ];
+        };
+      })
+    ];
 
-    _.dbeaver = {
-      hm = { pkgs, ... }: {
-        home.packages = [ pkgs.dbeaver-bin ];
-      };
-    };
+    _.dbeaver.includes = [
+      (rbn-policies.when-desktop "dbeaver" {
+        hm = { pkgs, ... }: {
+          home.packages = [ pkgs.dbeaver-bin ];
+        };
+      })
+    ];
   };
 }

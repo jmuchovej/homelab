@@ -1,4 +1,4 @@
-{ den, ... }:
+{ den, rbn-policies, ... }:
 {
   rbn.programs._.desktop = {
     _.amie = {
@@ -19,11 +19,15 @@
       dock.key = "superwhisper";
       dock.source = "hm";
 
-      includes = [ (den.batteries.unfree [ "superwhisper" ]) ];
+      includes = [
+        (rbn-policies.when-desktop "superwhisper" {
+          includes = [ (den.batteries.unfree [ "superwhisper" ]) ];
 
-      hm-macos = { pkgs, ... }: {
-        home.packages = [ pkgs.rbn.superwhisper ];
-      };
+          hm-macos = { pkgs, ... }: {
+            home.packages = [ pkgs.rbn.superwhisper ];
+          };
+        })
+      ];
     };
 
     _.balenaetcher = {
@@ -46,11 +50,13 @@
       dock.key = "Things3";
       dock.source = "root-apps";
 
-      macos = _: {
-        homebrew.masApps = {
-          "Things" = 904280696;
-        };
-      };
+      includes = [
+        (rbn-policies.when-desktop "things" {
+          macos.homebrew.masApps = {
+            "Things" = 904280696;
+          };
+        })
+      ];
     };
 
     _.utils = {
@@ -83,23 +89,27 @@
         dock.key = "Raycast";
         dock.source = "brew";
 
-        macos =
-          { lib, ... }:
-          let
-            inherit (lib.rbn.macos) keycode symbolic-hotkey;
-          in
-          {
-            homebrew.casks = [ "raycast" ];
-            system.defaults.CustomUserPreferences = {
-              "com.raycast.macos".raycastGlobalHotkey = "Command-${toString (keycode " ")}";
-              # Spotlight search (⌘Space) and Finder search window (⌥⌘Space),
-              # disabled so Raycast owns ⌘Space.
-              "com.apple.symbolichotkeys".AppleSymbolicHotKeys = {
-                "64" = symbolic-hotkey false "cmd + ' '";
-                "65" = symbolic-hotkey false "alt + cmd + ' '";
+        includes = [
+          (rbn-policies.when-desktop "raycast" {
+            macos =
+              { lib, ... }:
+              let
+                inherit (lib.rbn.macos) keycode symbolic-hotkey;
+              in
+              {
+                homebrew.casks = [ "raycast" ];
+                system.defaults.CustomUserPreferences = {
+                  "com.raycast.macos".raycastGlobalHotkey = "Command-${toString (keycode " ")}";
+                  # Spotlight search (⌘Space) and Finder search window (⌥⌘Space),
+                  # disabled so Raycast owns ⌘Space.
+                  "com.apple.symbolichotkeys".AppleSymbolicHotKeys = {
+                    "64" = symbolic-hotkey false "cmd + ' '";
+                    "65" = symbolic-hotkey false "alt + cmd + ' '";
+                  };
+                };
               };
-            };
-          };
+          })
+        ];
       };
       _.sf-symbols = {
         macos.homebrew.casks = [ "sf-symbols" ];

@@ -3,11 +3,9 @@
   den,
   inputs,
   lib,
-  rbn-policies,
   ...
 }:
 let
-  inherit (rbn-policies) when-desktop;
   profile = {
     fullname = "John Muchovej";
     username = "john";
@@ -126,7 +124,40 @@ in
         <rbn/programs/development/toolchains/ml>
         <rbn/programs/development/languages/opentofu>
 
-        (when-desktop "waypoints" <rbn/programs/documents/waypoints>)
+        # GUI: each aspect gates itself on `host.desktop`
+        <rbn/programs/editors/zed>
+        <rbn/programs/browsers/brave>
+        <rbn/programs/emulators/ghostty>
+        <rbn/programs/emulators/wezterm>
+        <rbn/programs/databases/beekeeper>
+        <rbn/programs/databases/dbeaver>
+        <rbn/programs/creative/3d-modeling>
+        <rbn/programs/creative/design>
+        <rbn/programs/documents/obsidian>
+        <rbn/programs/documents/logseq>
+        <rbn/programs/documents/appflowy>
+        <rbn/programs/documents/notion>
+        <rbn/programs/documents/anytype>
+        <rbn/programs/documents/waypoints>
+        <rbn/programs/social/beeper>
+        <rbn/programs/social/zoom>
+        <rbn/programs/social/zulip>
+        <rbn/programs/media/spotify>
+        <rbn/programs/development/toolchains/api/bruno>
+        <rbn/programs/development/toolchains/api/postman>
+        <rbn/programs/desktop/superwhisper>
+        <rbn/programs/desktop/utils/raycast>
+
+        # macOS-only: their content lands only on darwin hosts
+        <rbn/programs/development/containers/orbstack>
+        <rbn/programs/desktop/setapp>
+        <rbn/programs/desktop/utils/alt-tab>
+        <rbn/programs/desktop/utils/appcleaner>
+        <rbn/programs/desktop/utils/bartender>
+        <rbn/programs/desktop/utils/blueutil>
+        <rbn/programs/desktop/utils/monitorcontrol>
+        <rbn/programs/desktop/utils/switchaudio>
+        <rbn/programs/desktop/utils/stats>
 
         <rbn/services/ssh-agent>
 
@@ -154,48 +185,9 @@ in
 
     provides.da-n1x = {
       includes = [
-        <rbn/programs/editors/zed>
-
-        <rbn/programs/browsers/brave>
-        <rbn/programs/media/spotify>
-
-        <rbn/programs/social/beeper>
-
-        <rbn/programs/emulators/ghostty>
-        <rbn/programs/emulators/wezterm>
-
-        <rbn/programs/databases/beekeeper>
-        <rbn/programs/databases/dbeaver>
-
-        <rbn/programs/desktop/superwhisper>
-        <rbn/programs/desktop/utils/raycast>
-
         <rbn/programs/terminal/k9s>
-        <rbn/programs/development/containers/orbstack>
-
-        <rbn/programs/creative/3d-modeling>
-        <rbn/programs/creative/design>
-        <rbn/programs/documents/obsidian>
-        <rbn/programs/documents/logseq>
-        <rbn/programs/documents/appflowy>
-        <rbn/programs/documents/notion>
-        <rbn/programs/documents/anytype>
-        <rbn/programs/social/zoom>
-        <rbn/programs/social/zulip>
         <rbn/programs/media/ferium>
-        <rbn/programs/media/spotify>
         <rbn/programs/desktop/openconnect>
-        <rbn/programs/desktop/setapp>
-        <rbn/programs/development/toolchains/api/bruno>
-        <rbn/programs/development/toolchains/api/postman>
-
-        <rbn/programs/desktop/utils/alt-tab>
-        <rbn/programs/desktop/utils/appcleaner>
-        <rbn/programs/desktop/utils/bartender>
-        <rbn/programs/desktop/utils/blueutil>
-        <rbn/programs/desktop/utils/monitorcontrol>
-        <rbn/programs/desktop/utils/switchaudio>
-        <rbn/programs/desktop/utils/stats>
       ];
     };
   };

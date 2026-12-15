@@ -1,4 +1,4 @@
-{ __findFile, ... }: {
+{ __findFile, rbn-policies, ... }: {
   rbn.programs._.editors = {
     _.zed = {
       includes = [
@@ -86,54 +86,62 @@
         dock.key = "Zed";
         dock.source = "hm";
 
-        # `inputs` is a flake-parts arg, not a home-manager module arg — closing over
-        # it from the file scope is the only way in (see `ai-tools/claude.nix`).
-        hm = { lib, pkgs, ... }: {
-          home.shellAliases.zed = "zeditor";
+        includes = [
+          (rbn-policies.when-desktop "zed" {
+            # `inputs` is a flake-parts arg, not a home-manager module arg — closing over
+            # it from the file scope is the only way in (see `ai-tools/claude.nix`).
+            hm = { lib, pkgs, ... }: {
+              home.shellAliases.zed = "zeditor";
 
-          programs.zed-editor = {
-            enable = true;
-            package = pkgs.zed-editor;
-            enableMcpIntegration = true;
-            # TODO: make this contingent on whether i'm on a server/cluster
-            # defaultEditor = true;
-            # TODO: make this contingent on whether i'm on a server/cluster
-            installRemoteServer = true;
-            # Per-language servers, extensions and settings live in
-            # `programs/development/{data,languages}`; only editor-generic
-            # extensions stay here.
-            extensions = [
-              "env"
-              "comment"
-              "pkl"
-            ];
-            mutableUserSettings = true;
-            userSettings = lib.mkMerge [
-              (lib.importJSON ./zed-settings.json)
-              font-settings
-            ];
-            mutableUserKeymaps = true;
-            userKeymaps = lib.importJSON ./zed-keybinds.json;
-            mutableUserTasks = true;
-            userTasks = lib.importJSON ./zed-tasks.json;
-            mutableUserDebug = true;
-          };
-        };
+              programs.zed-editor = {
+                enable = true;
+                package = pkgs.zed-editor;
+                enableMcpIntegration = true;
+                # TODO: make this contingent on whether i'm on a server/cluster
+                # defaultEditor = true;
+                # TODO: make this contingent on whether i'm on a server/cluster
+                installRemoteServer = true;
+                # Per-language servers, extensions and settings live in
+                # `programs/development/{data,languages}`; only editor-generic
+                # extensions stay here.
+                extensions = [
+                  "env"
+                  "comment"
+                  "pkl"
+                ];
+                mutableUserSettings = true;
+                userSettings = lib.mkMerge [
+                  (lib.importJSON ./zed-settings.json)
+                  font-settings
+                ];
+                mutableUserKeymaps = true;
+                userKeymaps = lib.importJSON ./zed-keybinds.json;
+                mutableUserTasks = true;
+                userTasks = lib.importJSON ./zed-tasks.json;
+                mutableUserDebug = true;
+              };
+            };
+          })
+        ];
       };
 
     _.zed-delta = {
       dock.key = "Delta";
       dock.source = "brew";
 
-      macos = _: {
-        homebrew.casks = [ "zed-delta" ];
-      };
+      includes = [
+        (rbn-policies.when-desktop "zed-delta" {
+          macos = _: {
+            homebrew.casks = [ "zed-delta" ];
+          };
 
-      hm = _: {
-        programs.git.ignores = [
-          ".delta/"
-        ];
-      };
+          hm = _: {
+            programs.git.ignores = [
+              ".delta/"
+            ];
+          };
+        })
+      ];
     };
   };
 }

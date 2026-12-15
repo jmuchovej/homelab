@@ -33,23 +33,19 @@ let
 in
 {
   rbn.programs._.ai-tools._.paseo = {
+    dock.key = "Paseo";
+    dock.source = "brew";
+
     includes = [
-      (rbn-policies.when-desktop "paseo" <rbn/programs/ai-tools/paseo/desktop>)
+      (rbn-policies.when-desktop "paseo" {
+        # `llm-agents` doesn't mark it as supported on macOS 🥲
+        hm-linux = { pkgs, ... }: {
+          home.packages = [ pkgs.llm-agents.paseo-desktop ];
+        };
+
+        macos.homebrew.casks = [ "paseo" ];
+      })
     ];
-
-    _.desktop = {
-      dock.key = "Paseo";
-      dock.source = "brew";
-
-      # `llm-agents` doesn't mark it as supported on macOS 🥲
-      hm-linux = { pkgs, ... }: {
-        home.packages = [ pkgs.llm-agents.paseo-desktop ];
-      };
-
-      macos = _: {
-        homebrew.casks = [ "paseo" ];
-      };
-    };
 
     # Every harness paseo runs denies the shell spellings, in its own syntax.
     hm = { pkgs, ... }: {

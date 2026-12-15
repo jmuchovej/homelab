@@ -1,19 +1,31 @@
-{ __findFile, den, ... }: {
+{
+  __findFile,
+  den,
+  rbn-policies,
+  ...
+}:
+{
   rbn.programs._.documents = {
     _.anytype = {
       dock.key = "Anytype";
       dock.source = "brew";
 
       includes = [
-        (den.batteries.unfree [
-          "anytype"
-          # "anytype-heart"
-        ])
-      ];
+        (rbn-policies.when-desktop "anytype" {
+          includes = [
+            (den.batteries.unfree [
+              "anytype"
+              # "anytype-heart"
+            ])
+          ];
 
-      hm-linux = { pkgs, ... }: {
-        home.packages = [ pkgs.anytype ];
-      };
+          hm-linux = { pkgs, ... }: {
+            home.packages = [ pkgs.anytype ];
+          };
+
+          macos.homebrew.casks = [ "anytype" ];
+        })
+      ];
 
       hm = { pkgs, ... }: {
         home.packages = with pkgs; [
@@ -21,30 +33,36 @@
           # anytype-heart
         ];
       };
-
-      macos.homebrew.casks = [ "anytype" ];
     };
 
     _.appflowy = {
       dock.key = "AppFlowy";
       dock.source = "hm";
 
-      includes = [ (den.batteries.unfree [ "appflowy" ]) ];
+      includes = [
+        (rbn-policies.when-desktop "appflowy" {
+          includes = [ (den.batteries.unfree [ "appflowy" ]) ];
 
-      hm = { pkgs, ... }: {
-        home.packages = [ pkgs.appflowy ];
-      };
+          hm = { pkgs, ... }: {
+            home.packages = [ pkgs.appflowy ];
+          };
+        })
+      ];
     };
 
     _.logseq = {
       dock.key = "Logseq";
       dock.source = "hm";
 
-      includes = [ (den.batteries.insecure [ "electron-39.8.10" ]) ];
+      includes = [
+        (rbn-policies.when-desktop "logseq" {
+          includes = [ (den.batteries.insecure [ "electron-39.8.10" ]) ];
 
-      hm = { pkgs, ... }: {
-        home.packages = [ pkgs.logseq ];
-      };
+          hm = { pkgs, ... }: {
+            home.packages = [ pkgs.logseq ];
+          };
+        })
+      ];
     };
 
     _.notion = {
@@ -52,19 +70,27 @@
       dock.source = "hm";
 
       includes = [
-        (den.batteries.unfree [ "notion-app" ])
+        (rbn-policies.when-desktop "notion" {
+          includes = [ (den.batteries.unfree [ "notion-app" ]) ];
+
+          hm-macos = { pkgs, ... }: {
+            home.packages = [ pkgs.notion-app ];
+          };
+        })
         <rbn/programs/documents/notion/calendar>
       ];
-
-      hm-macos = { pkgs, ... }: {
-        home.packages = [ pkgs.notion-app ];
-      };
 
       _.calendar = {
         dock.key = "Notion Calendar";
         dock.source = "brew";
 
-        macos.homebrew.casks = [ "notion-calendar" ];
+        includes = [
+          (rbn-policies.when-desktop "notion-calendar" {
+            macos = _: {
+              homebrew.casks = [ "notion-calendar" ];
+            };
+          })
+        ];
       };
     };
 
@@ -72,42 +98,62 @@
       dock.key = "Obsidian";
       dock.source = "hm";
 
-      includes = [ (den.batteries.unfree [ "obsidian" ]) ];
+      includes = [
+        (rbn-policies.when-desktop "obsidian" {
+          includes = [ (den.batteries.unfree [ "obsidian" ]) ];
 
-      hm = { pkgs, ... }: {
-        home.packages = [ pkgs.obsidian ];
-      };
+          hm = { pkgs, ... }: {
+            home.packages = [ pkgs.obsidian ];
+          };
+        })
+      ];
     };
 
     _.pdfelement = {
       dock.key = "PDFelement";
       dock.source = "brew";
 
-      macos.homebrew.casks = [ "pdfelement" ];
+      includes = [
+        (rbn-policies.when-desktop "pdfelement" {
+          macos = _: {
+            homebrew.casks = [ "pdfelement" ];
+          };
+        })
+      ];
     };
 
     _.pdfexpert = {
       dock.key = "PDF Expert";
       dock.source = "brew";
 
-      macos.homebrew.casks = [ "pdfexpert" ];
+      includes = [
+        (rbn-policies.when-desktop "pdfexpert" {
+          macos = _: {
+            homebrew.casks = [ "pdfexpert" ];
+          };
+        })
+      ];
     };
+  };
 
-    _.waypoints = {
-      dock.key = "Waypoints";
-      dock.source = "hm";
+  rbn.programs._.documents._.waypoints = {
+    dock.key = "Waypoints";
+    dock.source = "hm";
 
-      hm = { pkgs, ... }: {
-        nix.settings = {
-          extra-substituters = [ "https://waypoints.cachix.org" ];
-          extra-trusted-public-keys = [
-            "waypoints.cachix.org-1:LzQKQwec0QZBJzLOVhO3j5oYBZbbzrHjuQYIOQLHZ8U="
-          ];
+    includes = [
+      (rbn-policies.when-desktop "waypoints" {
+        hm = { pkgs, ... }: {
+          nix.settings = {
+            extra-substituters = [ "https://waypoints.cachix.org" ];
+            extra-trusted-public-keys = [
+              "waypoints.cachix.org-1:LzQKQwec0QZBJzLOVhO3j5oYBZbbzrHjuQYIOQLHZ8U="
+            ];
+          };
+
+          # TODO: waypoints not in nixpkgs yet
+          # home.packages = [ pkgs.waypoints ];
         };
-
-        # TODO: waypoints not in nixpkgs yet
-        # home.packages = [ pkgs.waypoints ];
-      };
-    };
+      })
+    ];
   };
 }

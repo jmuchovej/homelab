@@ -1,4 +1,4 @@
-{
+{ rbn-policies, ... }: {
   rbn.programs._.media = {
     _.ferium = {
       hm = { pkgs, ... }: {
@@ -20,29 +20,33 @@
       dock.key = "Spotify";
       dock.source = "brew";
 
-      hm-macos = { pkgs, ... }: {
-        home.packages = [ pkgs.rbn.no-tunes ];
+      includes = [
+        (rbn-policies.when-desktop "spotify" {
+          hm-macos = { pkgs, ... }: {
+            home.packages = [ pkgs.rbn.no-tunes ];
 
-        launchd.agents.no-tunes = {
-          enable = true;
-          config = {
-            ProgramArguments = [
-              "${pkgs.rbn.no-tunes}/Applications/noTunes.app/Contents/MacOS/noTunes"
-            ];
-            RunAtLoad = true;
-            ProcessType = "Interactive";
+            launchd.agents.no-tunes = {
+              enable = true;
+              config = {
+                ProgramArguments = [
+                  "${pkgs.rbn.no-tunes}/Applications/noTunes.app/Contents/MacOS/noTunes"
+                ];
+                RunAtLoad = true;
+                ProcessType = "Interactive";
+              };
+            };
+
+            targets.darwin.defaults."digital.twisted.noTunes" = {
+              replacement = "~/Applications/Spotify.app";
+              hideIcon = 1;
+            };
           };
-        };
 
-        targets.darwin.defaults."digital.twisted.noTunes" = {
-          replacement = "~/Applications/Spotify.app";
-          hideIcon = 1;
-        };
-      };
-
-      macos = _: {
-        homebrew.casks = [ "spotify" ];
-      };
+          macos = _: {
+            homebrew.casks = [ "spotify" ];
+          };
+        })
+      ];
     };
   };
 }

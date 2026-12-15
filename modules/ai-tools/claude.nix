@@ -7,9 +7,16 @@
 }:
 {
   rbn.programs._.ai-tools._.claude = {
+    dock.key = "Claude";
+    dock.source = "hm";
+
     includes = [
       <rbn/programs/ai-tools/claude/cli>
-      (rbn-policies.when-desktop "claude" <rbn/programs/ai-tools/claude/desktop>)
+      (rbn-policies.when-desktop "claude" {
+        hm = { pkgs, ... }: {
+          home.packages = [ pkgs.llm-agents.claude-desktop ];
+        };
+      })
       <rbn/programs/ai-tools/codegraph>
     ];
 
@@ -323,15 +330,6 @@
           inherit ((import ./_claude/permissions.nix).autonomous) allow ask deny;
           defaultMode = "autonomous";
         };
-      };
-    };
-
-    _.desktop = {
-      dock.key = "Claude";
-      dock.source = "hm";
-
-      hm = { pkgs, ... }: {
-        home.packages = [ pkgs.llm-agents.claude-desktop ];
       };
     };
   };

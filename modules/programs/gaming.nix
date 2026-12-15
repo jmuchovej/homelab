@@ -1,18 +1,39 @@
-{ den, ... }: {
+{
+  __findFile,
+  den,
+  rbn-policies,
+  ...
+}:
+{
   rbn.programs._.gaming = {
     includes = [
-      (den.batteries.unfree [ "steam" ])
-      (den.batteries.unfree [ "gogg" ])
+      <rbn/programs/gaming/steam>
+      <rbn/programs/gaming/gog-galaxy>
     ];
-    hm-linux = { pkgs, ... }: {
-      home.packages = with pkgs; [
-        steam
-        gogg
+
+    _.steam = _: {
+      includes = [
+        (rbn-policies.when-desktop "steam" {
+          includes = [ (den.batteries.unfree [ "steam" ]) ];
+          hm-linux = { pkgs, ... }: {
+            home.packages = [ pkgs.steam ];
+          };
+          macos.homebrew.casks = [ "steam" ];
+        })
       ];
     };
 
-    macos = _: {
-      homebrew.casks = [ "steam" ];
+    _.gog-galaxy = _: {
+      includes = [
+        (rbn-policies.when-desktop "gog-galaxy" {
+          includes = [ (den.batteries.unfree [ "gogg" ]) ];
+
+          hm-linux = { pkgs, ... }: {
+            home.packages = [ pkgs.gogg ];
+          };
+          macos.homebrew.casks = [ "gog-galaxy" ];
+        })
+      ];
     };
   };
 }

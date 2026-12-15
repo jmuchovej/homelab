@@ -18,9 +18,51 @@
     };
 
     _.onepassword = {
+      dock.key = "1Password";
+      # NOT `hm`, despite the hm install below: 1Password refuses to run
+      # outside /Applications and copies itself there on first launch, so the
+      # hm/Nix Apps copies are never the live one.
+      dock.source = "root-apps";
+
       includes = [
         <rbn/programs/security/onepassword/cli>
-        (rbn-policies.when-desktop "onepassword" <rbn/programs/security/onepassword/desktop>)
+        (rbn-policies.when-desktop "onepassword" {
+          includes = [ (den.batteries.unfree [ "1password" ]) ];
+
+          hm-macos = { config, pkgs, ... }: {
+            home.file.".1password/agent.sock".source =
+              config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock";
+
+            programs.git.settings.gpg.ssh.program =
+              "${pkgs._1password-gui}/Applications/1Password.app/Contents/MacOS/op-ssh-sign";
+          };
+
+          hm-linux = { pkgs, ... }: {
+            programs.git.settings.gpg.ssh.program = "${pkgs._1password-gui}/bin/op-ssh-sign";
+          };
+
+          hm = { pkgs, ... }: {
+            home = {
+              packages = [ pkgs._1password-gui ];
+              sessionVariables.SSH_AUTH_SOCK = "$HOME/.1password/agent.sock";
+            };
+
+            mcp-servers.settings.servers = {
+              "1password" = {
+                type = "stdio";
+                command = "1password-mcp";
+              };
+            };
+          };
+
+          os = { pkgs, ... }: {
+            environment.systemPackages = [ pkgs._1password-gui ];
+          };
+
+          macos.homebrew.masApps = {
+            # "1Password for Safari" = 1569813296;
+          };
+        })
       ];
 
       _.cli = {
@@ -55,73 +97,27 @@
             };
           };
       };
-
-      _.desktop = {
-        dock.key = "1Password";
-        # NOT `hm`, despite the hm install below: 1Password refuses to run
-        # outside /Applications and copies itself there on first launch, so the
-        # hm/Nix Apps copies are never the live one.
-        dock.source = "root-apps";
-
-        includes = [ (den.batteries.unfree [ "1password" ]) ];
-
-        hm-macos = { config, pkgs, ... }: {
-          home.file.".1password/agent.sock".source =
-            config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock";
-
-          programs.git.settings.gpg.ssh.program =
-            "${pkgs._1password-gui}/Applications/1Password.app/Contents/MacOS/op-ssh-sign";
-        };
-
-        hm-linux = { pkgs, ... }: {
-          programs.git.settings.gpg.ssh.program = "${pkgs._1password-gui}/bin/op-ssh-sign";
-        };
-
-        hm = { pkgs, ... }: {
-          home = {
-            packages = [ pkgs._1password-gui ];
-            sessionVariables.SSH_AUTH_SOCK = "$HOME/.1password/agent.sock";
-          };
-
-          mcp-servers.settings.servers = {
-            "1password" = {
-              type = "stdio";
-              command = "1password-mcp";
-            };
-          };
-        };
-
-        os = { pkgs, ... }: {
-          environment.systemPackages = [ pkgs._1password-gui ];
-        };
-
-        macos.homebrew.masApps = {
-          # "1Password for Safari" = 1569813296;
-        };
-      };
     };
 
     _.proton = {
       includes = [
         <rbn/programs/security/proton/cli>
-        (rbn-policies.when-desktop "proton" <rbn/programs/security/proton/desktop>)
+        (rbn-policies.when-desktop "proton" {
+          hm = { pkgs, ... }: {
+            # TODO: needs upstream nixpkg support for protonmail-desktop, protonmail-bridge,
+            # protonvpn-cli, proton-pass
+            home.packages = with pkgs; [
+              proton-vpn
+              proton-pass
+              protonmail-desktop
+            ];
+          };
+        })
       ];
 
       _.cli = {
         hm = { pkgs, ... }: {
           home.packages = [ pkgs.proton-pass-cli ];
-        };
-      };
-
-      _.desktop = {
-        hm = { pkgs, ... }: {
-          # TODO: needs upstream nixpkg support for protonmail-desktop, protonmail-bridge,
-          # protonvpn-cli, proton-pass
-          home.packages = with pkgs; [
-            proton-vpn
-            proton-pass
-            protonmail-desktop
-          ];
         };
       };
     };

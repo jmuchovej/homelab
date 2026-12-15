@@ -125,6 +125,11 @@ destructure `__findFile` in its flake-module args.
   policies have identity (targetable by `excludes`, readable in debug output)
   and keep the injected aspect non-parametric so den's dedup still collapses
   it. Rationale and the naming constraint live in `classes/policies.nix`.
+- **A GUI aspect gates itself; users list it unconditionally.**
+  The GUI part goes inline in the aspect's own `includes`, `(rbn-policies.when-desktop "<aspect name>" { hm = …; macos = …; })`, the way `den.batteries.unfree` takes its list.
+  Everything a server still needs stays outside the gate: CLI halves, and system bits the `server` suite relies on (ghostty's terminfo).
+  Batteries that only the GUI part needs (`unfree`, `insecure`) go inside the inline aspect.
+  A named `_.desktop` sub-aspect is only worth it when something else must reference the GUI part by name.
 - Anonymous `({ host, ... }: lib.optionalAttrs (host.desktop or false) { … })`
   is acceptable in a user file for one-off selections. Always write
   `host.desktop or false`: standalone homes resolve against a null host.
