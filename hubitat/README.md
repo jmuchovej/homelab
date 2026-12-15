@@ -62,6 +62,9 @@ The driver announces 12 buttons; buttons 1–3 are the device's own numbering, a
 - **Scene frames reach the hub only through a binding.** `configure` and `bindGroup` bind endpoint 2's `0xFC31` to the hub; check for an `EP2 0xFC31 -> <hub>` entry in `bindings` if a switch sends no button events.
 - After the driver version changes, the button count is announced on the device's first `refresh`, Configure, Save Preferences, or report.
 - Aux-switch buttons (parameter 123) and LED effects are not mapped and are logged at debug only.
+- **In Home Assistant** (Hubitat integration over Maker API) every switch has 12 `event.<device>_button_<n>` entities, and `pushed`, `doubleTapped`, and `held` also fire `hubitat_event` with `attribute` `pushed`, `double_tapped`, `held` and `value` the button number.
+  `released` does not fire `hubitat_event` — the integration only re-fires pushed, held, and double-tapped — so trigger on the button's event entity (`event_type: released`) instead.
+  Maker API subscribes to a device's attributes when the app is saved, so after a driver first gains buttons, open the Maker API app and press Done, or no button event leaves the hub.
 
 ## Commands
 

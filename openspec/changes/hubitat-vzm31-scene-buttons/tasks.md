@@ -15,8 +15,8 @@
 
 ## 3. Home Assistant
 
-- [ ] 3.1 In Home Assistant, delete the 14 stale button event entities on each of devices 4, 49, and 50 (the `unavailable` ones from Inovelli's driver); verify no `event.*_button_*` entity remains for those three switches
-- [ ] 3.2 Reload the Hubitat integration; verify device 51 now has 12 button event entities, and in Developer Tools → Events, listening to `hubitat_event`, that an up 1× and an up 2× on device 51 arrive with button `2` and the event names for `pushed` and `doubleTapped`; record the event names Home Assistant uses for all four Hubitat events, and if one is not forwarded, note it in the README (design risk)
+- [x] 3.1 In Home Assistant, delete the stale button event entities on devices 4, 49, and 50 that the new driver does not reuse: the integration re-adopts `button_1`–`button_12` for the new numbering, so only `button_13` and `button_14` (left from Inovelli's driver, `unavailable`) are deleted; verify each of those three switches has exactly 12 `event.*_button_*` entities and none is `unavailable`
+- [x] 3.2 Reload the Hubitat integration; verify device 51 now has 12 button event entities, and in Developer Tools → Events, listening to `hubitat_event`, that an up 1× and an up 2× on device 51 arrive with button `2` and the event names for `pushed` and `doubleTapped`; record the event names Home Assistant uses for all four Hubitat events, and if one is not forwarded, note it in the README (design risk)
 
 ## 4. Rollout to the other nine switches
 
