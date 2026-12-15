@@ -46,8 +46,8 @@ deviceType = "AqaraCube"
 // #include rbn.common  -- included at line 384
 // #include rbn.switch  -- included at line 1636
 // #include rbn.xiaomi  -- included at line 1879
-// #include rbn.button  -- included at line 2222
-// #include rbn.battery  -- included at line 2307
+// #include rbn.button  -- included at line 2223
+// #include rbn.battery  -- included at line 2308
 
 metadata {
     definition (
@@ -1895,328 +1895,329 @@ library( // rbn.xiaomi#L2
  *
  *  Forked from https://github.com/kkossev/Hubitat (Libraries/xiaomiLib.groovy) at commit 0bf47407.
  *  Modified for the rbn namespace: identity; parseXiaomiLegacyStruct() decodes the old-generation Basic-cluster 0xFF01/0xFF02
- *  struct into battery events and offers its tags to the driver through customParseXiaomiLegacyTags().
- *  Changelog: https://github.com/jmuchovej/homelab/blob/main/hubitat/libraries/xiaomi.groovy#L22-L30
+ *  struct into battery events and offers its tags to the driver through customParseXiaomiLegacyTags(); decodeXiaomiTags()
+ *  length-prefixes only string types (upstream's isDiscrete() test misread boolean tags).
+ *  Changelog: https://github.com/jmuchovej/homelab/blob/main/hubitat/libraries/xiaomi.groovy#L23-L31
 */
 
-static String xiaomiLibVersion()   { '3.3.0' } // rbn.xiaomi#L33
-static String xiaomiLibStamp() { '2024/06/23 9:36 AM' } // rbn.xiaomi#L34
+static String xiaomiLibVersion()   { '3.3.0' } // rbn.xiaomi#L34
+static String xiaomiLibStamp() { '2024/06/23 9:36 AM' } // rbn.xiaomi#L35
 
-boolean isAqaraTVOC_Lib()  { (device?.getDataValue('model') ?: 'n/a') in ['lumi.airmonitor.acn01'] } // rbn.xiaomi#L36
-boolean isAqaraTVOC_OLD()  { (device?.getDataValue('model') ?: 'n/a') in ['lumi.airmonitor.acn01'] } // rbn.xiaomi#L37
-boolean isAqaraCube()  { (device?.getDataValue('model') ?: 'n/a') in ['lumi.remote.cagl02'] } // rbn.xiaomi#L38
-boolean isAqaraFP1()   { (device?.getDataValue('model') ?: 'n/a') in ['lumi.motion.ac01'] } // rbn.xiaomi#L39
-boolean isAqaraTRV_OLD()   { (device?.getDataValue('model') ?: 'n/a') in ['lumi.airrtc.agl001'] } // rbn.xiaomi#L40
+boolean isAqaraTVOC_Lib()  { (device?.getDataValue('model') ?: 'n/a') in ['lumi.airmonitor.acn01'] } // rbn.xiaomi#L37
+boolean isAqaraTVOC_OLD()  { (device?.getDataValue('model') ?: 'n/a') in ['lumi.airmonitor.acn01'] } // rbn.xiaomi#L38
+boolean isAqaraCube()  { (device?.getDataValue('model') ?: 'n/a') in ['lumi.remote.cagl02'] } // rbn.xiaomi#L39
+boolean isAqaraFP1()   { (device?.getDataValue('model') ?: 'n/a') in ['lumi.motion.ac01'] } // rbn.xiaomi#L40
+boolean isAqaraTRV_OLD()   { (device?.getDataValue('model') ?: 'n/a') in ['lumi.airrtc.agl001'] } // rbn.xiaomi#L41
 
-@Field static final int XIAOMI_CLUSTER_ID = 0xFCC0 // rbn.xiaomi#L44
+@Field static final int XIAOMI_CLUSTER_ID = 0xFCC0 // rbn.xiaomi#L45
 
-@Field static final int DIRECTION_MODE_ATTR_ID = 0x0144 // rbn.xiaomi#L47
-@Field static final int MODEL_ATTR_ID = 0x05 // rbn.xiaomi#L48
-@Field static final int PRESENCE_ACTIONS_ATTR_ID = 0x0143 // rbn.xiaomi#L49
-@Field static final int PRESENCE_ATTR_ID = 0x0142 // rbn.xiaomi#L50
-@Field static final int REGION_EVENT_ATTR_ID = 0x0151 // rbn.xiaomi#L51
-@Field static final int RESET_PRESENCE_ATTR_ID = 0x0157 // rbn.xiaomi#L52
-@Field static final int SENSITIVITY_LEVEL_ATTR_ID = 0x010C // rbn.xiaomi#L53
-@Field static final int SET_EDGE_REGION_ATTR_ID = 0x0156 // rbn.xiaomi#L54
-@Field static final int SET_EXIT_REGION_ATTR_ID = 0x0153 // rbn.xiaomi#L55
-@Field static final int SET_INTERFERENCE_ATTR_ID = 0x0154 // rbn.xiaomi#L56
-@Field static final int SET_REGION_ATTR_ID = 0x0150 // rbn.xiaomi#L57
-@Field static final int TRIGGER_DISTANCE_ATTR_ID = 0x0146 // rbn.xiaomi#L58
-@Field static final int XIAOMI_RAW_ATTR_ID = 0xFFF2 // rbn.xiaomi#L59
-@Field static final int XIAOMI_SPECIAL_REPORT_ID = 0x00F7 // rbn.xiaomi#L60
-@Field static final Map MFG_CODE = [ mfgCode: 0x115F ] // rbn.xiaomi#L61
+@Field static final int DIRECTION_MODE_ATTR_ID = 0x0144 // rbn.xiaomi#L48
+@Field static final int MODEL_ATTR_ID = 0x05 // rbn.xiaomi#L49
+@Field static final int PRESENCE_ACTIONS_ATTR_ID = 0x0143 // rbn.xiaomi#L50
+@Field static final int PRESENCE_ATTR_ID = 0x0142 // rbn.xiaomi#L51
+@Field static final int REGION_EVENT_ATTR_ID = 0x0151 // rbn.xiaomi#L52
+@Field static final int RESET_PRESENCE_ATTR_ID = 0x0157 // rbn.xiaomi#L53
+@Field static final int SENSITIVITY_LEVEL_ATTR_ID = 0x010C // rbn.xiaomi#L54
+@Field static final int SET_EDGE_REGION_ATTR_ID = 0x0156 // rbn.xiaomi#L55
+@Field static final int SET_EXIT_REGION_ATTR_ID = 0x0153 // rbn.xiaomi#L56
+@Field static final int SET_INTERFERENCE_ATTR_ID = 0x0154 // rbn.xiaomi#L57
+@Field static final int SET_REGION_ATTR_ID = 0x0150 // rbn.xiaomi#L58
+@Field static final int TRIGGER_DISTANCE_ATTR_ID = 0x0146 // rbn.xiaomi#L59
+@Field static final int XIAOMI_RAW_ATTR_ID = 0xFFF2 // rbn.xiaomi#L60
+@Field static final int XIAOMI_SPECIAL_REPORT_ID = 0x00F7 // rbn.xiaomi#L61
+@Field static final Map MFG_CODE = [ mfgCode: 0x115F ] // rbn.xiaomi#L62
 
-@Field static final int DIRECTION_MODE_TAG_ID = 0x67 // rbn.xiaomi#L64
-@Field static final int SENSITIVITY_LEVEL_TAG_ID = 0x66 // rbn.xiaomi#L65
-@Field static final int SWBUILD_TAG_ID = 0x08 // rbn.xiaomi#L66
-@Field static final int TRIGGER_DISTANCE_TAG_ID = 0x69 // rbn.xiaomi#L67
-@Field static final int PRESENCE_ACTIONS_TAG_ID = 0x66 // rbn.xiaomi#L68
-@Field static final int PRESENCE_TAG_ID = 0x65 // rbn.xiaomi#L69
+@Field static final int DIRECTION_MODE_TAG_ID = 0x67 // rbn.xiaomi#L65
+@Field static final int SENSITIVITY_LEVEL_TAG_ID = 0x66 // rbn.xiaomi#L66
+@Field static final int SWBUILD_TAG_ID = 0x08 // rbn.xiaomi#L67
+@Field static final int TRIGGER_DISTANCE_TAG_ID = 0x69 // rbn.xiaomi#L68
+@Field static final int PRESENCE_ACTIONS_TAG_ID = 0x66 // rbn.xiaomi#L69
+@Field static final int PRESENCE_TAG_ID = 0x65 // rbn.xiaomi#L70
 
-void standardParseXiaomiFCC0Cluster(final Map descMap) { // rbn.xiaomi#L74
-    if (settings.logEnable) { // rbn.xiaomi#L75
-        logTrace "standardParseXiaomiFCC0Cluster: zigbee received xiaomi cluster attribute 0x${descMap.attrId} (value ${descMap.value})" // rbn.xiaomi#L76
-    } // rbn.xiaomi#L77
-    if (DEVICE_TYPE in  ['Thermostat']) { // rbn.xiaomi#L78
-        parseXiaomiClusterThermostatLib(descMap) // rbn.xiaomi#L79
-        return // rbn.xiaomi#L80
-    } // rbn.xiaomi#L81
-    if (DEVICE_TYPE in  ['Bulb']) { // rbn.xiaomi#L82
-        parseXiaomiClusterRgbLib(descMap) // rbn.xiaomi#L83
-        return // rbn.xiaomi#L84
-    } // rbn.xiaomi#L85
+void standardParseXiaomiFCC0Cluster(final Map descMap) { // rbn.xiaomi#L75
+    if (settings.logEnable) { // rbn.xiaomi#L76
+        logTrace "standardParseXiaomiFCC0Cluster: zigbee received xiaomi cluster attribute 0x${descMap.attrId} (value ${descMap.value})" // rbn.xiaomi#L77
+    } // rbn.xiaomi#L78
+    if (DEVICE_TYPE in  ['Thermostat']) { // rbn.xiaomi#L79
+        parseXiaomiClusterThermostatLib(descMap) // rbn.xiaomi#L80
+        return // rbn.xiaomi#L81
+    } // rbn.xiaomi#L82
+    if (DEVICE_TYPE in  ['Bulb']) { // rbn.xiaomi#L83
+        parseXiaomiClusterRgbLib(descMap) // rbn.xiaomi#L84
+        return // rbn.xiaomi#L85
+    } // rbn.xiaomi#L86
 
-    final String funcName = 'standardParseXiaomiFCC0Cluster' // rbn.xiaomi#L88
-    switch (descMap.attrInt as Integer) { // rbn.xiaomi#L89
-        case 0x0009: // rbn.xiaomi#L90
-            if (DEVICE_TYPE in  ['AqaraCube']) { logDebug "standardParseXiaomiFCC0Cluster: AqaraCube 0xFCC0 attribute 0x009 value is ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L91
-            else { logDebug "${funcName}: unknown attribute ${descMap.attrInt} value raw = ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L92
-            break // rbn.xiaomi#L93
-        case 0x00FC: // rbn.xiaomi#L94
-            logWarn "${funcName}: unknown attribute - resetting?" // rbn.xiaomi#L95
-            break // rbn.xiaomi#L96
-        case PRESENCE_ATTR_ID: // rbn.xiaomi#L97
-            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L98
-            parseXiaomiClusterPresence(value) // rbn.xiaomi#L99
-            break // rbn.xiaomi#L100
-        case PRESENCE_ACTIONS_ATTR_ID: // rbn.xiaomi#L101
-            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L102
-            parseXiaomiClusterPresenceAction(value) // rbn.xiaomi#L103
-            break // rbn.xiaomi#L104
-        case REGION_EVENT_ATTR_ID: // rbn.xiaomi#L105
+    final String funcName = 'standardParseXiaomiFCC0Cluster' // rbn.xiaomi#L89
+    switch (descMap.attrInt as Integer) { // rbn.xiaomi#L90
+        case 0x0009: // rbn.xiaomi#L91
+            if (DEVICE_TYPE in  ['AqaraCube']) { logDebug "standardParseXiaomiFCC0Cluster: AqaraCube 0xFCC0 attribute 0x009 value is ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L92
+            else { logDebug "${funcName}: unknown attribute ${descMap.attrInt} value raw = ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L93
+            break // rbn.xiaomi#L94
+        case 0x00FC: // rbn.xiaomi#L95
+            logWarn "${funcName}: unknown attribute - resetting?" // rbn.xiaomi#L96
+            break // rbn.xiaomi#L97
+        case PRESENCE_ATTR_ID: // rbn.xiaomi#L98
+            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L99
+            parseXiaomiClusterPresence(value) // rbn.xiaomi#L100
+            break // rbn.xiaomi#L101
+        case PRESENCE_ACTIONS_ATTR_ID: // rbn.xiaomi#L102
+            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L103
+            parseXiaomiClusterPresenceAction(value) // rbn.xiaomi#L104
+            break // rbn.xiaomi#L105
+        case REGION_EVENT_ATTR_ID: // rbn.xiaomi#L106
 
-            final Integer regionId = HexUtils.hexStringToInt(descMap.value[0..1]) // rbn.xiaomi#L107
-            final Integer value = HexUtils.hexStringToInt(descMap.value[2..3]) // rbn.xiaomi#L108
-            if (settings.logEnable) { // rbn.xiaomi#L109
-                log.debug "${funcName}: xiaomi: region ${regionId} action is ${value}" // rbn.xiaomi#L110
-            } // rbn.xiaomi#L111
-            if (device.currentValue("region${regionId}") != null) { // rbn.xiaomi#L112
-                RegionUpdateBuffer.get(device.id).put(regionId, value) // rbn.xiaomi#L113
-                runInMillis(REGION_UPDATE_DELAY_MS, 'updateRegions') // rbn.xiaomi#L114
-            } // rbn.xiaomi#L115
-            break // rbn.xiaomi#L116
-        case SENSITIVITY_LEVEL_ATTR_ID: // rbn.xiaomi#L117
-            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L118
-            log.info "sensitivity level is '${SensitivityLevelOpts.options[value]}' (0x${descMap.value})" // rbn.xiaomi#L119
-            device.updateSetting('sensitivityLevel', [value: value.toString(), type: 'enum']) // rbn.xiaomi#L120
-            break // rbn.xiaomi#L121
-        case TRIGGER_DISTANCE_ATTR_ID: // rbn.xiaomi#L122
-            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L123
-            log.info "approach distance is '${ApproachDistanceOpts.options[value]}' (0x${descMap.value})" // rbn.xiaomi#L124
-            device.updateSetting('approachDistance', [value: value.toString(), type: 'enum']) // rbn.xiaomi#L125
-            break // rbn.xiaomi#L126
-        case DIRECTION_MODE_ATTR_ID: // rbn.xiaomi#L127
-            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L128
-            log.info "monitoring direction mode is '${DirectionModeOpts.options[value]}' (0x${descMap.value})" // rbn.xiaomi#L129
-            device.updateSetting('directionMode', [value: value.toString(), type: 'enum']) // rbn.xiaomi#L130
-            break // rbn.xiaomi#L131
-        case 0x0148 : // rbn.xiaomi#L132
-            if (DEVICE_TYPE in  ['AqaraCube']) { parseXiaomiClusterAqaraCube(descMap) } // rbn.xiaomi#L133
-            else { logDebug "${funcName}: unknown attribute ${descMap.attrInt} value raw = ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L134
-            break // rbn.xiaomi#L135
-        case 0x0149: // rbn.xiaomi#L136
-            if (DEVICE_TYPE in  ['AqaraCube']) { parseXiaomiClusterAqaraCube(descMap) } // rbn.xiaomi#L137
-            else { logDebug "${funcName}: unknown attribute ${descMap.attrInt} value raw = ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L138
-            break // rbn.xiaomi#L139
-        case XIAOMI_SPECIAL_REPORT_ID: // rbn.xiaomi#L140
-            final Map<Integer, Integer> tags = decodeXiaomiTags(descMap.value) // rbn.xiaomi#L141
-            parseXiaomiClusterTags(tags) // rbn.xiaomi#L142
-            if (isAqaraCube()) { // rbn.xiaomi#L143
-                sendZigbeeCommands(customRefresh()) // rbn.xiaomi#L144
-            } // rbn.xiaomi#L145
-            break // rbn.xiaomi#L146
-        case XIAOMI_RAW_ATTR_ID: // rbn.xiaomi#L147
-            final byte[] rawData = HexUtils.hexStringToByteArray(descMap.value) // rbn.xiaomi#L148
-            if (rawData.size() == 24 && settings.enableDistanceDirection) { // rbn.xiaomi#L149
-                final int degrees = rawData[19] // rbn.xiaomi#L150
-                final int distanceCm = (rawData[17] << 8) | (rawData[18] & 0x00ff) // rbn.xiaomi#L151
-                if (settings.logEnable) { // rbn.xiaomi#L152
-                    log.debug "location ${degrees}&deg;, ${distanceCm}cm" // rbn.xiaomi#L153
-                } // rbn.xiaomi#L154
-                runIn(1, 'updateLocation', [ data: [ degrees: degrees, distanceCm: distanceCm ] ]) // rbn.xiaomi#L155
-            } // rbn.xiaomi#L156
-            break // rbn.xiaomi#L157
-        default: // rbn.xiaomi#L158
-            log.warn "${funcName}: zigbee received unknown xiaomi cluster 0xFCC0 attribute 0x${descMap.attrId} (value ${descMap.value})" // rbn.xiaomi#L159
-            break // rbn.xiaomi#L160
-    } // rbn.xiaomi#L161
-} // rbn.xiaomi#L162
+            final Integer regionId = HexUtils.hexStringToInt(descMap.value[0..1]) // rbn.xiaomi#L108
+            final Integer value = HexUtils.hexStringToInt(descMap.value[2..3]) // rbn.xiaomi#L109
+            if (settings.logEnable) { // rbn.xiaomi#L110
+                log.debug "${funcName}: xiaomi: region ${regionId} action is ${value}" // rbn.xiaomi#L111
+            } // rbn.xiaomi#L112
+            if (device.currentValue("region${regionId}") != null) { // rbn.xiaomi#L113
+                RegionUpdateBuffer.get(device.id).put(regionId, value) // rbn.xiaomi#L114
+                runInMillis(REGION_UPDATE_DELAY_MS, 'updateRegions') // rbn.xiaomi#L115
+            } // rbn.xiaomi#L116
+            break // rbn.xiaomi#L117
+        case SENSITIVITY_LEVEL_ATTR_ID: // rbn.xiaomi#L118
+            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L119
+            log.info "sensitivity level is '${SensitivityLevelOpts.options[value]}' (0x${descMap.value})" // rbn.xiaomi#L120
+            device.updateSetting('sensitivityLevel', [value: value.toString(), type: 'enum']) // rbn.xiaomi#L121
+            break // rbn.xiaomi#L122
+        case TRIGGER_DISTANCE_ATTR_ID: // rbn.xiaomi#L123
+            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L124
+            log.info "approach distance is '${ApproachDistanceOpts.options[value]}' (0x${descMap.value})" // rbn.xiaomi#L125
+            device.updateSetting('approachDistance', [value: value.toString(), type: 'enum']) // rbn.xiaomi#L126
+            break // rbn.xiaomi#L127
+        case DIRECTION_MODE_ATTR_ID: // rbn.xiaomi#L128
+            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L129
+            log.info "monitoring direction mode is '${DirectionModeOpts.options[value]}' (0x${descMap.value})" // rbn.xiaomi#L130
+            device.updateSetting('directionMode', [value: value.toString(), type: 'enum']) // rbn.xiaomi#L131
+            break // rbn.xiaomi#L132
+        case 0x0148 : // rbn.xiaomi#L133
+            if (DEVICE_TYPE in  ['AqaraCube']) { parseXiaomiClusterAqaraCube(descMap) } // rbn.xiaomi#L134
+            else { logDebug "${funcName}: unknown attribute ${descMap.attrInt} value raw = ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L135
+            break // rbn.xiaomi#L136
+        case 0x0149: // rbn.xiaomi#L137
+            if (DEVICE_TYPE in  ['AqaraCube']) { parseXiaomiClusterAqaraCube(descMap) } // rbn.xiaomi#L138
+            else { logDebug "${funcName}: unknown attribute ${descMap.attrInt} value raw = ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L139
+            break // rbn.xiaomi#L140
+        case XIAOMI_SPECIAL_REPORT_ID: // rbn.xiaomi#L141
+            final Map<Integer, Integer> tags = decodeXiaomiTags(descMap.value) // rbn.xiaomi#L142
+            parseXiaomiClusterTags(tags) // rbn.xiaomi#L143
+            if (isAqaraCube()) { // rbn.xiaomi#L144
+                sendZigbeeCommands(customRefresh()) // rbn.xiaomi#L145
+            } // rbn.xiaomi#L146
+            break // rbn.xiaomi#L147
+        case XIAOMI_RAW_ATTR_ID: // rbn.xiaomi#L148
+            final byte[] rawData = HexUtils.hexStringToByteArray(descMap.value) // rbn.xiaomi#L149
+            if (rawData.size() == 24 && settings.enableDistanceDirection) { // rbn.xiaomi#L150
+                final int degrees = rawData[19] // rbn.xiaomi#L151
+                final int distanceCm = (rawData[17] << 8) | (rawData[18] & 0x00ff) // rbn.xiaomi#L152
+                if (settings.logEnable) { // rbn.xiaomi#L153
+                    log.debug "location ${degrees}&deg;, ${distanceCm}cm" // rbn.xiaomi#L154
+                } // rbn.xiaomi#L155
+                runIn(1, 'updateLocation', [ data: [ degrees: degrees, distanceCm: distanceCm ] ]) // rbn.xiaomi#L156
+            } // rbn.xiaomi#L157
+            break // rbn.xiaomi#L158
+        default: // rbn.xiaomi#L159
+            log.warn "${funcName}: zigbee received unknown xiaomi cluster 0xFCC0 attribute 0x${descMap.attrId} (value ${descMap.value})" // rbn.xiaomi#L160
+            break // rbn.xiaomi#L161
+    } // rbn.xiaomi#L162
+} // rbn.xiaomi#L163
 
-public void parseXiaomiClusterTags(final Map<Integer, Object> tags) { // rbn.xiaomi#L165
-    final String funcName = 'parseXiaomiClusterTags' // rbn.xiaomi#L166
-    tags.each { final Integer tag, final Object value -> // rbn.xiaomi#L167
-        parseXiaomiClusterSingeTag(tag, value) // rbn.xiaomi#L168
-    } // rbn.xiaomi#L169
-} // rbn.xiaomi#L170
+public void parseXiaomiClusterTags(final Map<Integer, Object> tags) { // rbn.xiaomi#L166
+    final String funcName = 'parseXiaomiClusterTags' // rbn.xiaomi#L167
+    tags.each { final Integer tag, final Object value -> // rbn.xiaomi#L168
+        parseXiaomiClusterSingeTag(tag, value) // rbn.xiaomi#L169
+    } // rbn.xiaomi#L170
+} // rbn.xiaomi#L171
 
-public void parseXiaomiClusterSingeTag(final Integer tag, final Object value) { // rbn.xiaomi#L172
-    final String funcName = 'parseXiaomiClusterSingeTag' // rbn.xiaomi#L173
-    switch (tag) { // rbn.xiaomi#L174
-        case 0x01: // rbn.xiaomi#L175
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} battery voltage is ${value / 1000}V (raw=${value})" // rbn.xiaomi#L176
-            break // rbn.xiaomi#L177
-        case 0x03: // rbn.xiaomi#L178
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} device temperature is ${value}&deg;" // rbn.xiaomi#L179
-            break // rbn.xiaomi#L180
-        case 0x05: // rbn.xiaomi#L181
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} RSSI is ${value}" // rbn.xiaomi#L182
-            break // rbn.xiaomi#L183
-        case 0x06: // rbn.xiaomi#L184
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} LQI is ${value}" // rbn.xiaomi#L185
-            break // rbn.xiaomi#L186
-        case 0x08: // rbn.xiaomi#L187
-            final String swBuild = '0.0.0_' + (value & 0xFF).toString().padLeft(4, '0') // rbn.xiaomi#L188
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} swBuild is ${swBuild} (raw ${value})" // rbn.xiaomi#L189
-            device.updateDataValue('aqaraVersion', swBuild) // rbn.xiaomi#L190
-            break // rbn.xiaomi#L191
-        case 0x0a: // rbn.xiaomi#L192
-            String nwk = intToHexStr(value as Integer, 2) // rbn.xiaomi#L193
-            if (state.health == null) { state.health = [:] } // rbn.xiaomi#L194
-            String oldNWK = state.health['parentNWK'] ?: 'n/a' // rbn.xiaomi#L195
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} <b>Parent NWK is ${nwk}</b>" // rbn.xiaomi#L196
-            if (oldNWK != nwk ) { // rbn.xiaomi#L197
-                logWarn "parentNWK changed from ${oldNWK} to ${nwk}" // rbn.xiaomi#L198
-                state.health['parentNWK']  = nwk // rbn.xiaomi#L199
-                state.health['nwkCtr'] = (state.health['nwkCtr'] ?: 0) + 1 // rbn.xiaomi#L200
-            } // rbn.xiaomi#L201
-            break // rbn.xiaomi#L202
-        case 0x0b: // rbn.xiaomi#L203
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} light level is ${value}" // rbn.xiaomi#L204
-            break // rbn.xiaomi#L205
-        case 0x64: // rbn.xiaomi#L206
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} temperature is ${value / 100} (raw ${value})" // rbn.xiaomi#L207
+public void parseXiaomiClusterSingeTag(final Integer tag, final Object value) { // rbn.xiaomi#L173
+    final String funcName = 'parseXiaomiClusterSingeTag' // rbn.xiaomi#L174
+    switch (tag) { // rbn.xiaomi#L175
+        case 0x01: // rbn.xiaomi#L176
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} battery voltage is ${value / 1000}V (raw=${value})" // rbn.xiaomi#L177
+            break // rbn.xiaomi#L178
+        case 0x03: // rbn.xiaomi#L179
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} device temperature is ${value}&deg;" // rbn.xiaomi#L180
+            break // rbn.xiaomi#L181
+        case 0x05: // rbn.xiaomi#L182
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} RSSI is ${value}" // rbn.xiaomi#L183
+            break // rbn.xiaomi#L184
+        case 0x06: // rbn.xiaomi#L185
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} LQI is ${value}" // rbn.xiaomi#L186
+            break // rbn.xiaomi#L187
+        case 0x08: // rbn.xiaomi#L188
+            final String swBuild = '0.0.0_' + (value & 0xFF).toString().padLeft(4, '0') // rbn.xiaomi#L189
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} swBuild is ${swBuild} (raw ${value})" // rbn.xiaomi#L190
+            device.updateDataValue('aqaraVersion', swBuild) // rbn.xiaomi#L191
+            break // rbn.xiaomi#L192
+        case 0x0a: // rbn.xiaomi#L193
+            String nwk = intToHexStr(value as Integer, 2) // rbn.xiaomi#L194
+            if (state.health == null) { state.health = [:] } // rbn.xiaomi#L195
+            String oldNWK = state.health['parentNWK'] ?: 'n/a' // rbn.xiaomi#L196
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} <b>Parent NWK is ${nwk}</b>" // rbn.xiaomi#L197
+            if (oldNWK != nwk ) { // rbn.xiaomi#L198
+                logWarn "parentNWK changed from ${oldNWK} to ${nwk}" // rbn.xiaomi#L199
+                state.health['parentNWK']  = nwk // rbn.xiaomi#L200
+                state.health['nwkCtr'] = (state.health['nwkCtr'] ?: 0) + 1 // rbn.xiaomi#L201
+            } // rbn.xiaomi#L202
+            break // rbn.xiaomi#L203
+        case 0x0b: // rbn.xiaomi#L204
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} light level is ${value}" // rbn.xiaomi#L205
+            break // rbn.xiaomi#L206
+        case 0x64: // rbn.xiaomi#L207
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} temperature is ${value / 100} (raw ${value})" // rbn.xiaomi#L208
 
-            break // rbn.xiaomi#L209
-        case 0x65: // rbn.xiaomi#L210
-            if (isAqaraFP1()) { logDebug "${funcName} PRESENCE_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L211
-            else              { logDebug "xiaomi decode tag: 0x${intToHexStr(tag, 1)} humidity is ${value / 100} (raw ${value})" } // rbn.xiaomi#L212
-            break // rbn.xiaomi#L213
-        case 0x66: // rbn.xiaomi#L214
-            if (isAqaraFP1()) { logDebug "${funcName} SENSITIVITY_LEVEL_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L215
-            else if (isAqaraTVOC_Lib()) { logDebug "xiaomi decode tag: 0x${intToHexStr(tag, 1)} airQualityIndex is ${value}" } // rbn.xiaomi#L216
-            else                    { logDebug "xiaomi decode tag: 0x${intToHexStr(tag, 1)} presure is ${value}" } // rbn.xiaomi#L217
-            break // rbn.xiaomi#L218
-        case 0x67: // rbn.xiaomi#L219
-            if (isAqaraFP1()) { logDebug "${funcName} DIRECTION_MODE_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L220
-            else              { logDebug "${funcName} unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L221
+            break // rbn.xiaomi#L210
+        case 0x65: // rbn.xiaomi#L211
+            if (isAqaraFP1()) { logDebug "${funcName} PRESENCE_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L212
+            else              { logDebug "xiaomi decode tag: 0x${intToHexStr(tag, 1)} humidity is ${value / 100} (raw ${value})" } // rbn.xiaomi#L213
+            break // rbn.xiaomi#L214
+        case 0x66: // rbn.xiaomi#L215
+            if (isAqaraFP1()) { logDebug "${funcName} SENSITIVITY_LEVEL_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L216
+            else if (isAqaraTVOC_Lib()) { logDebug "xiaomi decode tag: 0x${intToHexStr(tag, 1)} airQualityIndex is ${value}" } // rbn.xiaomi#L217
+            else                    { logDebug "xiaomi decode tag: 0x${intToHexStr(tag, 1)} presure is ${value}" } // rbn.xiaomi#L218
+            break // rbn.xiaomi#L219
+        case 0x67: // rbn.xiaomi#L220
+            if (isAqaraFP1()) { logDebug "${funcName} DIRECTION_MODE_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L221
+            else              { logDebug "${funcName} unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L222
 
-            break // rbn.xiaomi#L223
-        case 0x69: // rbn.xiaomi#L224
-            if (isAqaraFP1()) { logDebug "${funcName} TRIGGER_DISTANCE_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L225
-            else              { logDebug "${funcName} unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L226
-            break // rbn.xiaomi#L227
-        case 0x6a: // rbn.xiaomi#L228
-            if (isAqaraFP1()) { logDebug "${funcName} FP1 unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L229
-            else              { logDebug "${funcName} MOTION SENSITIVITY tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L230
-            break // rbn.xiaomi#L231
-        case 0x6b: // rbn.xiaomi#L232
-            if (isAqaraFP1()) { logDebug "${funcName} FP1 unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L233
-            else              { logDebug "${funcName} MOTION LED tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L234
-            break // rbn.xiaomi#L235
-        case 0x95: // rbn.xiaomi#L236
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} energy is ${value}" // rbn.xiaomi#L237
-            break // rbn.xiaomi#L238
-        case 0x96: // rbn.xiaomi#L239
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} voltage is ${value}" // rbn.xiaomi#L240
-            break // rbn.xiaomi#L241
-        case 0x97: // rbn.xiaomi#L242
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} current is ${value}" // rbn.xiaomi#L243
-            break // rbn.xiaomi#L244
-        case 0x98: // rbn.xiaomi#L245
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} power is ${value}" // rbn.xiaomi#L246
-            break // rbn.xiaomi#L247
-        case 0x9b: // rbn.xiaomi#L248
-            if (isAqaraCube()) { // rbn.xiaomi#L249
-                logDebug "${funcName} Aqara cubeMode tag: 0x${intToHexStr(tag, 1)} is '${AqaraCubeModeOpts.options[value as int]}' (${value})" // rbn.xiaomi#L250
-                sendAqaraCubeOperationModeEvent(value as int) // rbn.xiaomi#L251
-            } // rbn.xiaomi#L252
-            else { logDebug "${funcName} CONSUMER CONNECTED tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L253
-            break // rbn.xiaomi#L254
-        default: // rbn.xiaomi#L255
-            logDebug "${funcName} unknown tag: 0x${intToHexStr(tag, 1)}=${value}" // rbn.xiaomi#L256
-    } // rbn.xiaomi#L257
-} // rbn.xiaomi#L258
+            break // rbn.xiaomi#L224
+        case 0x69: // rbn.xiaomi#L225
+            if (isAqaraFP1()) { logDebug "${funcName} TRIGGER_DISTANCE_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L226
+            else              { logDebug "${funcName} unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L227
+            break // rbn.xiaomi#L228
+        case 0x6a: // rbn.xiaomi#L229
+            if (isAqaraFP1()) { logDebug "${funcName} FP1 unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L230
+            else              { logDebug "${funcName} MOTION SENSITIVITY tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L231
+            break // rbn.xiaomi#L232
+        case 0x6b: // rbn.xiaomi#L233
+            if (isAqaraFP1()) { logDebug "${funcName} FP1 unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L234
+            else              { logDebug "${funcName} MOTION LED tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L235
+            break // rbn.xiaomi#L236
+        case 0x95: // rbn.xiaomi#L237
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} energy is ${value}" // rbn.xiaomi#L238
+            break // rbn.xiaomi#L239
+        case 0x96: // rbn.xiaomi#L240
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} voltage is ${value}" // rbn.xiaomi#L241
+            break // rbn.xiaomi#L242
+        case 0x97: // rbn.xiaomi#L243
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} current is ${value}" // rbn.xiaomi#L244
+            break // rbn.xiaomi#L245
+        case 0x98: // rbn.xiaomi#L246
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} power is ${value}" // rbn.xiaomi#L247
+            break // rbn.xiaomi#L248
+        case 0x9b: // rbn.xiaomi#L249
+            if (isAqaraCube()) { // rbn.xiaomi#L250
+                logDebug "${funcName} Aqara cubeMode tag: 0x${intToHexStr(tag, 1)} is '${AqaraCubeModeOpts.options[value as int]}' (${value})" // rbn.xiaomi#L251
+                sendAqaraCubeOperationModeEvent(value as int) // rbn.xiaomi#L252
+            } // rbn.xiaomi#L253
+            else { logDebug "${funcName} CONSUMER CONNECTED tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L254
+            break // rbn.xiaomi#L255
+        default: // rbn.xiaomi#L256
+            logDebug "${funcName} unknown tag: 0x${intToHexStr(tag, 1)}=${value}" // rbn.xiaomi#L257
+    } // rbn.xiaomi#L258
+} // rbn.xiaomi#L259
 
-void parseXiaomiLegacyStruct(final Map descMap) { // rbn.xiaomi#L262
-    String hex = (descMap.value ?: '') as String // rbn.xiaomi#L263
-    if (!hex.startsWith('0121') && hex.length() > 6 && hex.substring(2).startsWith('0121')) { hex = hex.substring(2) } // rbn.xiaomi#L264
-    final Map<Integer, Object> tags = decodeXiaomiTags(hex) // rbn.xiaomi#L265
-    logDebug "parseXiaomiLegacyStruct: 0x${descMap.attrId} tags=${tags}" // rbn.xiaomi#L266
-    if (tags[0x01] != null) { // rbn.xiaomi#L267
-        final int tenths = Math.round((tags[0x01] as Integer) / 100.0) as int // rbn.xiaomi#L268
-        if (this.respondsTo('sendBatteryVoltageEvent')) { // rbn.xiaomi#L269
-            sendBatteryVoltageEvent(tenths) // rbn.xiaomi#L270
-            if (settings.voltageToPercent) { sendBatteryVoltageEvent(tenths, true) } // rbn.xiaomi#L271
-        } // rbn.xiaomi#L272
-        else { logDebug "parseXiaomiLegacyStruct: battery ${tags[0x01]} mV (no battery library included)" } // rbn.xiaomi#L273
-    } // rbn.xiaomi#L274
-    parseXiaomiClusterTags(tags) // rbn.xiaomi#L275
-    if (this.respondsTo('customParseXiaomiLegacyTags')) { customParseXiaomiLegacyTags(tags) } // rbn.xiaomi#L276
-} // rbn.xiaomi#L277
+void parseXiaomiLegacyStruct(final Map descMap) { // rbn.xiaomi#L263
+    String hex = (descMap.value ?: '') as String // rbn.xiaomi#L264
+    if (!hex.startsWith('0121') && hex.length() > 6 && hex.substring(2).startsWith('0121')) { hex = hex.substring(2) } // rbn.xiaomi#L265
+    final Map<Integer, Object> tags = decodeXiaomiTags(hex) // rbn.xiaomi#L266
+    logDebug "parseXiaomiLegacyStruct: 0x${descMap.attrId} tags=${tags}" // rbn.xiaomi#L267
+    if (tags[0x01] != null) { // rbn.xiaomi#L268
+        final int tenths = Math.round((tags[0x01] as Integer) / 100.0) as int // rbn.xiaomi#L269
+        if (this.respondsTo('sendBatteryVoltageEvent')) { // rbn.xiaomi#L270
+            sendBatteryVoltageEvent(tenths) // rbn.xiaomi#L271
+            if (settings.voltageToPercent) { sendBatteryVoltageEvent(tenths, true) } // rbn.xiaomi#L272
+        } // rbn.xiaomi#L273
+        else { logDebug "parseXiaomiLegacyStruct: battery ${tags[0x01]} mV (no battery library included)" } // rbn.xiaomi#L274
+    } // rbn.xiaomi#L275
+    parseXiaomiClusterTags(tags) // rbn.xiaomi#L276
+    if (this.respondsTo('customParseXiaomiLegacyTags')) { customParseXiaomiLegacyTags(tags) } // rbn.xiaomi#L277
+} // rbn.xiaomi#L278
 
-private static BigInteger readBigIntegerBytes(final ByteArrayInputStream stream, final int length) { // rbn.xiaomi#L283
-    final byte[] byteArr = new byte[length] // rbn.xiaomi#L284
-    stream.read(byteArr, 0, length) // rbn.xiaomi#L285
-    BigInteger bigInt = BigInteger.ZERO // rbn.xiaomi#L286
-    for (int i = byteArr.length - 1; i >= 0; i--) { // rbn.xiaomi#L287
-        bigInt |= (BigInteger.valueOf((byteArr[i] & 0xFF) << (8 * i))) // rbn.xiaomi#L288
-    } // rbn.xiaomi#L289
-    return bigInt // rbn.xiaomi#L290
-} // rbn.xiaomi#L291
+private static BigInteger readBigIntegerBytes(final ByteArrayInputStream stream, final int length) { // rbn.xiaomi#L284
+    final byte[] byteArr = new byte[length] // rbn.xiaomi#L285
+    stream.read(byteArr, 0, length) // rbn.xiaomi#L286
+    BigInteger bigInt = BigInteger.ZERO // rbn.xiaomi#L287
+    for (int i = byteArr.length - 1; i >= 0; i--) { // rbn.xiaomi#L288
+        bigInt |= (BigInteger.valueOf((byteArr[i] & 0xFF) << (8 * i))) // rbn.xiaomi#L289
+    } // rbn.xiaomi#L290
+    return bigInt // rbn.xiaomi#L291
+} // rbn.xiaomi#L292
 
-private Map<Integer, Object> decodeXiaomiTags(final String hexString) { // rbn.xiaomi#L298
-    try { // rbn.xiaomi#L299
-        final Map<Integer, Object> results = [:] // rbn.xiaomi#L300
-        final byte[] bytes = HexUtils.hexStringToByteArray(hexString) // rbn.xiaomi#L301
-        new ByteArrayInputStream(bytes).withCloseable { final stream -> // rbn.xiaomi#L302
-            while (stream.available() > 2) { // rbn.xiaomi#L303
-                int tag = stream.read() // rbn.xiaomi#L304
-                int dataType = stream.read() // rbn.xiaomi#L305
-                Object value // rbn.xiaomi#L306
-                if (DataType.isDiscrete(dataType)) { // rbn.xiaomi#L307
-                    int length = stream.read() // rbn.xiaomi#L308
-                    byte[] byteArr = new byte[length] // rbn.xiaomi#L309
-                    stream.read(byteArr, 0, length) // rbn.xiaomi#L310
-                    value = new String(byteArr) // rbn.xiaomi#L311
-                } else { // rbn.xiaomi#L312
-                    int length = DataType.getLength(dataType) // rbn.xiaomi#L313
-                    value = readBigIntegerBytes(stream, length) // rbn.xiaomi#L314
-                } // rbn.xiaomi#L315
-                results[tag] = value // rbn.xiaomi#L316
-            } // rbn.xiaomi#L317
-        } // rbn.xiaomi#L318
-        return results // rbn.xiaomi#L319
-    } // rbn.xiaomi#L320
-    catch (e) { // rbn.xiaomi#L321
-        if (settings.logEnable) { "${device.displayName} decodeXiaomiTags: ${e}" } // rbn.xiaomi#L322
-        return [:] // rbn.xiaomi#L323
-    } // rbn.xiaomi#L324
-} // rbn.xiaomi#L325
+private Map<Integer, Object> decodeXiaomiTags(final String hexString) { // rbn.xiaomi#L299
+    try { // rbn.xiaomi#L300
+        final Map<Integer, Object> results = [:] // rbn.xiaomi#L301
+        final byte[] bytes = HexUtils.hexStringToByteArray(hexString) // rbn.xiaomi#L302
+        new ByteArrayInputStream(bytes).withCloseable { final stream -> // rbn.xiaomi#L303
+            while (stream.available() > 2) { // rbn.xiaomi#L304
+                int tag = stream.read() // rbn.xiaomi#L305
+                int dataType = stream.read() // rbn.xiaomi#L306
+                Object value // rbn.xiaomi#L307
+                if (dataType in [0x41, 0x42]) { // rbn.xiaomi#L308
+                    int length = stream.read() // rbn.xiaomi#L309
+                    byte[] byteArr = new byte[length] // rbn.xiaomi#L310
+                    stream.read(byteArr, 0, length) // rbn.xiaomi#L311
+                    value = new String(byteArr) // rbn.xiaomi#L312
+                } else { // rbn.xiaomi#L313
+                    int length = DataType.getLength(dataType) // rbn.xiaomi#L314
+                    value = readBigIntegerBytes(stream, length) // rbn.xiaomi#L315
+                } // rbn.xiaomi#L316
+                results[tag] = value // rbn.xiaomi#L317
+            } // rbn.xiaomi#L318
+        } // rbn.xiaomi#L319
+        return results // rbn.xiaomi#L320
+    } // rbn.xiaomi#L321
+    catch (e) { // rbn.xiaomi#L322
+        if (settings.logEnable) { "${device.displayName} decodeXiaomiTags: ${e}" } // rbn.xiaomi#L323
+        return [:] // rbn.xiaomi#L324
+    } // rbn.xiaomi#L325
+} // rbn.xiaomi#L326
 
-List<String> refreshXiaomi() { // rbn.xiaomi#L327
-    List<String> cmds = [] // rbn.xiaomi#L328
-    if (cmds == []) { cmds = ['delay 299'] } // rbn.xiaomi#L329
-    return cmds // rbn.xiaomi#L330
-} // rbn.xiaomi#L331
+List<String> refreshXiaomi() { // rbn.xiaomi#L328
+    List<String> cmds = [] // rbn.xiaomi#L329
+    if (cmds == []) { cmds = ['delay 299'] } // rbn.xiaomi#L330
+    return cmds // rbn.xiaomi#L331
+} // rbn.xiaomi#L332
 
-List<String> configureXiaomi() { // rbn.xiaomi#L333
-    List<String> cmds = [] // rbn.xiaomi#L334
-    logDebug "configureXiaomi() : ${cmds}" // rbn.xiaomi#L335
-    if (cmds == []) { cmds = ['delay 299'] } // rbn.xiaomi#L336
-    return cmds // rbn.xiaomi#L337
-} // rbn.xiaomi#L338
+List<String> configureXiaomi() { // rbn.xiaomi#L334
+    List<String> cmds = [] // rbn.xiaomi#L335
+    logDebug "configureXiaomi() : ${cmds}" // rbn.xiaomi#L336
+    if (cmds == []) { cmds = ['delay 299'] } // rbn.xiaomi#L337
+    return cmds // rbn.xiaomi#L338
+} // rbn.xiaomi#L339
 
-List<String> initializeXiaomi() { // rbn.xiaomi#L340
-    List<String> cmds = [] // rbn.xiaomi#L341
-    logDebug "initializeXiaomi() : ${cmds}" // rbn.xiaomi#L342
-    if (cmds == []) { cmds = ['delay 299',] } // rbn.xiaomi#L343
-    return cmds // rbn.xiaomi#L344
-} // rbn.xiaomi#L345
+List<String> initializeXiaomi() { // rbn.xiaomi#L341
+    List<String> cmds = [] // rbn.xiaomi#L342
+    logDebug "initializeXiaomi() : ${cmds}" // rbn.xiaomi#L343
+    if (cmds == []) { cmds = ['delay 299',] } // rbn.xiaomi#L344
+    return cmds // rbn.xiaomi#L345
+} // rbn.xiaomi#L346
 
-void initVarsXiaomi(boolean fullInit=false) { // rbn.xiaomi#L347
-    logDebug "initVarsXiaomi(${fullInit})" // rbn.xiaomi#L348
-} // rbn.xiaomi#L349
+void initVarsXiaomi(boolean fullInit=false) { // rbn.xiaomi#L348
+    logDebug "initVarsXiaomi(${fullInit})" // rbn.xiaomi#L349
+} // rbn.xiaomi#L350
 
-void initEventsXiaomi(boolean fullInit=false) { // rbn.xiaomi#L351
-    logDebug "initEventsXiaomi(${fullInit})" // rbn.xiaomi#L352
-} // rbn.xiaomi#L353
+void initEventsXiaomi(boolean fullInit=false) { // rbn.xiaomi#L352
+    logDebug "initEventsXiaomi(${fullInit})" // rbn.xiaomi#L353
+} // rbn.xiaomi#L354
 
-List<String> standardAqaraBlackMagic() { // rbn.xiaomi#L355
-    return [] // rbn.xiaomi#L356
+List<String> standardAqaraBlackMagic() { // rbn.xiaomi#L356
+    return [] // rbn.xiaomi#L357
 
-    List<String> cmds = [] // rbn.xiaomi#L358
-    if (isAqaraTVOC_OLD() || isAqaraTRV_OLD()) { // rbn.xiaomi#L359
-        cmds += ["he raw 0x${device.deviceNetworkId} 0 0 0x8002 {40 00 00 00 00 40 8f 5f 11 52 52 00 41 2c 52 00 00} {0x0000}", 'delay 200',] // rbn.xiaomi#L360
-        cmds += "zdo bind 0x${device.deviceNetworkId} 0x01 0x01 0xFCC0 {${device.zigbeeId}} {}" // rbn.xiaomi#L361
-        cmds += "zdo bind 0x${device.deviceNetworkId} 0x01 0x01 0x0406 {${device.zigbeeId}} {}" // rbn.xiaomi#L362
-        cmds += zigbee.readAttribute(0x0001, 0x0020, [:], delay = 200) // rbn.xiaomi#L363
-        if (isAqaraTVOC_OLD()) { // rbn.xiaomi#L364
-            cmds += zigbee.readAttribute(0xFCC0, [0x0102, 0x010C], [mfgCode: 0x115F], delay = 200) // rbn.xiaomi#L365
-        } // rbn.xiaomi#L366
-        logDebug 'standardAqaraBlackMagic()' // rbn.xiaomi#L367
-    } // rbn.xiaomi#L368
-    return cmds // rbn.xiaomi#L369
-} // rbn.xiaomi#L370
+    List<String> cmds = [] // rbn.xiaomi#L359
+    if (isAqaraTVOC_OLD() || isAqaraTRV_OLD()) { // rbn.xiaomi#L360
+        cmds += ["he raw 0x${device.deviceNetworkId} 0 0 0x8002 {40 00 00 00 00 40 8f 5f 11 52 52 00 41 2c 52 00 00} {0x0000}", 'delay 200',] // rbn.xiaomi#L361
+        cmds += "zdo bind 0x${device.deviceNetworkId} 0x01 0x01 0xFCC0 {${device.zigbeeId}} {}" // rbn.xiaomi#L362
+        cmds += "zdo bind 0x${device.deviceNetworkId} 0x01 0x01 0x0406 {${device.zigbeeId}} {}" // rbn.xiaomi#L363
+        cmds += zigbee.readAttribute(0x0001, 0x0020, [:], delay = 200) // rbn.xiaomi#L364
+        if (isAqaraTVOC_OLD()) { // rbn.xiaomi#L365
+            cmds += zigbee.readAttribute(0xFCC0, [0x0102, 0x010C], [mfgCode: 0x115F], delay = 200) // rbn.xiaomi#L366
+        } // rbn.xiaomi#L367
+        logDebug 'standardAqaraBlackMagic()' // rbn.xiaomi#L368
+    } // rbn.xiaomi#L369
+    return cmds // rbn.xiaomi#L370
+} // rbn.xiaomi#L371
 // ~~~~~ end include rbn.xiaomi ~~~~~
 
 // ~~~~~ start include rbn.button ~~~~~

@@ -17,7 +17,8 @@ library(
  *
  *  Forked from https://github.com/kkossev/Hubitat (Libraries/xiaomiLib.groovy) at commit 0bf47407.
  *  Modified for the rbn namespace: identity; parseXiaomiLegacyStruct() decodes the old-generation Basic-cluster 0xFF01/0xFF02
- *  struct into battery events and offers its tags to the driver through customParseXiaomiLegacyTags().
+ *  struct into battery events and offers its tags to the driver through customParseXiaomiLegacyTags(); decodeXiaomiTags()
+ *  length-prefixes only string types (upstream's isDiscrete() test misread boolean tags).
  *
  * ver. 1.0.0  2023-09-09 kkossev  - added xiaomiLib
  * ver. 1.0.1  2023-11-07 kkossev  - (dev. branch)
@@ -304,7 +305,7 @@ private Map<Integer, Object> decodeXiaomiTags(final String hexString) {
                 int tag = stream.read()
                 int dataType = stream.read()
                 Object value
-                if (DataType.isDiscrete(dataType)) {
+                if (dataType in [0x41, 0x42]) {    // only octet/character strings are length-prefixed; isDiscrete() also matches boolean, bitmap, enum
                     int length = stream.read()
                     byte[] byteArr = new byte[length]
                     stream.read(byteArr, 0, length)
