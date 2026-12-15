@@ -25,6 +25,7 @@ Facts that shape the approach, read from the `rbn` libraries, the upstream check
   No check is scheduled until the preference has a settings row, and the hub creates rows only on the first Save Preferences after a driver is selected (verified on the VZM31-SN); `initializeVars()`'s `updateSetting` of the default is silently dropped before that.
 - **Upstream has no pressure library** at this commit; its only `lumi.weather` code is the standalone waytotheweb driver, which treats `0x0403:0x0000` as an unsigned integer in hPa and ignores values outside 500–2000.
   It has `temperatureLib` (119 lines) and `humidityLib` (105 lines), neither Tuya-coupled; their min/max reporting preferences render only when `advancedOptions` is on **and** `'ReportingConfiguration' in DEVICE?.capabilities`, where `DEVICE` is a device-profile object no `rbn` driver defines — the same guard `battery` uses for its delay option, which the Cube proved renders as absent.
+  Validation on device 28 showed the reporting inputs do render with Advanced Options on, so the guard evaluates true on the hub; the cause was not established (see D5).
 - **The tree today**: `just hubitat check` fails only on `btf-lighting-lm052`, the sibling change's stub, which is not touched here; the two misnamed Aqara stubs were removed by hand on 2026-10-06.
 
 ## Goals / Non-Goals
@@ -66,18 +67,26 @@ It is upstream's own proven fix (Aqara contact driver), one line, and it means `
 The first hub task confirms what the hub actually hands over (hex, and whether the string's length byte is present) from the debug `parse: descMap =` line and adjusts the decoder's offset accordingly — the waytotheweb driver's indexing suggests a leading length byte, the `0xFCC0` path suggests none.
 Rejected: re-hexing characters in the decoder (the P1 approach) — it works, but it leaves the mangled value in `descMap` for anything else that logs or inspects it, and the two approaches can coexist as a fallback if the spike shows the rewrite does not reach the hub's parser.
 
+**Outcome on the hub.** The rewrite reaches only `raw` and the hub's parse of additional attributes: when the struct rides inside the button-press model report (`0x0005` plus `0xFF01`), `additionalAttrs` carries it as encoding `41`, hex, with the length byte already consumed.
+When `0xFF01` is the report's primary attribute — the periodic check-in — the hub takes `encoding` and `value` from the description's own fields, so `descMap.value` stays characters (encoding `42`).
+`parseXiaomiLegacyStruct` therefore re-derives the hex from `raw` in that case: the bytes after `<attrId little-endian> 41 <length>`, `length` of them; the rewrite stays, because the additional-attribute form depends on it.
+Raw bytes rather than re-hexed characters, because the hub's character decoding of bytes above `0x7F` is not known to be lossless.
+The spike also found `decodeXiaomiTags` (upstream's TLV reader) length-prefixing every type `DataType.isDiscrete` matches, which in ZCL includes boolean, bitmap, and enum; it now length-prefixes only octet and character strings, so the contact tag `0x64` (boolean) decodes.
+
 ### D4. Pressure is driver code, not a library
 
 `0x0403: 'Pressure'` goes into `ClustersMap` (required regardless — unmapped clusters are never dispatched) and the weather driver owns `customParsePressureCluster(descMap)`: attribute `0x0000` as an unsigned integer in hPa, ignored outside 500–2000, emitted as `pressure`; other attributes (`0x0010` scaled value, `0x0014` scale) logged at debug.
 There is exactly one consumer, upstream has nothing to fork, and the VZM31-SN's metering overrides set the precedent that device glue beside shared parsing is the architecture's intended use.
 Rejected: a `pressure` library — a second consumer is the moment to extract it, and extracting later changes no behaviour.
 
-### D5. `temperature` and `humidity` are forked identity-only; reporting preferences are suppressed by the fork's structure, not by code
+### D5. `temperature` and `humidity` are forked identity-only; reporting intervals are offered but never written to the device
 
 Both libraries are copied at `0bf47407` with the Apache header kept, the provenance block added, `name` and `namespace` set, `importUrl` cleared, nothing else.
-Their `minReportingTime`/`maxReportingTime` inputs do not render because the `DEVICE?.capabilities` guard is never satisfied in an `rbn` driver, and nothing in `common` calls their `*LibInitializeDevice()` reporting-configuration helpers, so no Configure Reporting command is ever built for these devices.
-The scenario that checks this is "the preference page shows the offsets and not the reporting intervals, and `configure` sends nothing".
-Rejected: editing the forks to delete those inputs (a diff against upstream for a condition that is already false), and a driver-level `DEVICE` definition (would start pulling in device-profile semantics).
+Nothing in `common` calls their `*LibInitializeDevice()` reporting-configuration helpers, so no Configure Reporting command is ever built for these devices.
+Their `minReportingTime`/`maxReportingTime` inputs were expected not to render (the `DEVICE?.capabilities` guard looked unsatisfiable in an `rbn` driver), but validation on device 28 showed them under Advanced Options.
+They are kept: `minReportingTime` is live on the hub — the libraries hold back a temperature or humidity event that follows the previous one too closely (the log's "DELAYING n seconds") — and `maxReportingTime` is inert, because only the reporting configuration that is never sent would use it.
+The scenario that checks this is "`configure` sends nothing".
+Rejected: editing the forks to delete those inputs (a diff against upstream for a setting that is harmless and partly useful, decided after validation), and a driver-level `DEVICE` definition (would start pulling in device-profile semantics).
 
 ### D6. The contact driver does not include `switch`; it owns `customParseOnOffCluster`
 
@@ -98,7 +107,7 @@ Rejected: a code path that overrides a saved 240 (would fight a deliberate choic
 
 Weather: `customRefresh()` returns reads of `0x0402`, `0x0403`, `0x0405` attribute `0x0000`; contact: a read of `0x0006:0x0000`.
 Defining `customRefresh` also keeps `batteryRefresh` out of the list, which would read a `0x0001` cluster neither device has.
-The reads are answered only if the device is awake — in practice within a second or two of a button press — and otherwise produce the library's 10-second "no response received (sleepy device or offline?)" warning, which the README names as expected.
+The reads are answered only if the device is awake — in practice within a second or two of a button press — and otherwise go unanswered with nothing logged; the library's "no response received (sleepy device or offline?)" warning follows `ping`, not `refresh` (validated on devices 61 and 28).
 No `customConfigureDevice`/`customInitializeDevice`: there is no reporting to configure and no binding the devices need, so `configure` logs "no commands defined" as the VZM31-SN 0.1.x did.
 Rejected: omitting `customRefresh` on the contact driver (then `refresh` sends `batteryRefresh`'s unanswerable read and nothing useful).
 
@@ -121,6 +130,7 @@ One for the library routing (`common`, `xiaomi`, the two regenerated bundles), o
 
 - [The `01FF42` rewrite does not take, and `descMap.value` arrives as characters] → The first hub task reads the debug `descMap` line before any decoder logic is trusted; the fallback is the P1 re-hex inside `parseXiaomiLegacyStruct`, a few lines, with the rewrite left in place.
 - [A leading length byte shifts every tag by one] → Same spike; the decoder strips the first byte only if the spike shows it is there, and the battery scenario's voltage (a plausible 2.8–3.1 V) is the check.
+  Resolved: the additional-attribute form has no length byte; the primary form's length byte is read from `raw` and used, not stripped by guesswork (D3 outcome).
 - [`isAqara()` gating misses a device whose `model` data value is empty] → The four devices all carry `lumi.*` models today; a device without one would not match the fingerprint either.
 - [The weather sensor also carries temperature/humidity/pressure tags in the struct and could double-emit] → The weather driver defines no `customParseXiaomiLegacyTags`; those tags only reach the existing debug logger.
 - [Health check declares a quiet-but-alive sensor offline] → The threshold is three consecutive misses at the device's own cadence; a single late report resets the counter on arrival, and `online` returns on the next message with no operator action.
