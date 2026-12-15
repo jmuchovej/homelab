@@ -18,6 +18,22 @@
       "location": "https://raw.githubusercontent.com/jmuchovej/homelab/main/hubitat/drivers/inovelli-vzm31-sn/packageManifest.json",
       "description": "Inovelli Blue Series 2-in-1 dimmer (VZM31-SN) on the rbn Zigbee libraries: on/off, dimming, energy and power; standard clusters only for now.",
       "tags": ["Zigbee", "Lights & Switches", "Energy Monitoring"]
+    },
+    {
+      "id": "063f8b79-0e43-4e8a-ab8f-05a2aeec6869",
+      "name": "Aqara Door and Window Sensor (MCCGQ11LM)",
+      "category": "Control",
+      "location": "https://raw.githubusercontent.com/jmuchovej/homelab/main/hubitat/drivers/aqara-mccgq11lm/packageManifest.json",
+      "description": "Aqara Door and Window Sensor (lumi.sensor_magnet.aq2) on the rbn Zigbee libraries: contact, battery from the legacy Xiaomi struct, and activity-based health status.",
+      "tags": ["Zigbee", "Doors & Windows"]
+    },
+    {
+      "id": "5cb786c2-2647-4200-a9e5-cf9f433e4343",
+      "name": "Aqara Temperature and Humidity Sensor (WSDCGQ11LM)",
+      "category": "Control",
+      "location": "https://raw.githubusercontent.com/jmuchovej/homelab/main/hubitat/drivers/aqara-wsdcgq11lm/packageManifest.json",
+      "description": "Aqara Temperature and Humidity Sensor (lumi.weather) on the rbn Zigbee libraries: temperature, humidity, pressure in hPa, battery from the legacy Xiaomi struct, and activity-based health status.",
+      "tags": ["Zigbee", "Temperature & Humidity"]
     }
   ]
 }

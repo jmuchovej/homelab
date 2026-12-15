@@ -16,7 +16,9 @@ library(
  *  for the specific language governing permissions and limitations under the License.
  *
  *  Forked from https://github.com/kkossev/Hubitat (Libraries/xiaomiLib.groovy) at commit 0bf47407.
- *  Modified for the rbn namespace: identity changes only.
+ *  Modified for the rbn namespace: identity; parseXiaomiLegacyStruct() decodes the old-generation Basic-cluster 0xFF01/0xFF02
+ *  struct into battery events and offers its tags to the driver through customParseXiaomiLegacyTags(); decodeXiaomiTags()
+ *  length-prefixes only string types (upstream's isDiscrete() test misread boolean tags).
  *
  * ver. 1.0.0  2023-09-09 kkossev  - added xiaomiLib
  * ver. 1.0.1  2023-11-07 kkossev  - (dev. branch)
@@ -256,6 +258,29 @@ public void parseXiaomiClusterSingeTag(final Integer tag, final Object value) {
     }
 }
 
+// Basic cluster 0xFF01/0xFF02 on old-generation Xiaomi devices (no 0x0001, no 0xFCC0): the same tag/type/value list as
+// 0xFCC0:0x00F7, sent on the device's own check-in. Routed here from rbn.common's standardParseBasicCluster().
+void parseXiaomiLegacyStruct(final Map descMap) {
+    String hex = (descMap.value ?: '') as String
+    if (descMap.encoding == '42') {    // a primary 0xFF01 keeps the description's character value; its bytes follow <attrId LE> 41 <length> in raw
+        final String raw = (descMap.raw ?: '') as String
+        final int at = raw.indexOf(descMap.attrId.substring(2) + descMap.attrId.substring(0, 2) + '41')
+        hex = at < 0 ? '' : raw.substring(at + 8, Math.min(raw.length(), at + 8 + 2 * Integer.parseInt(raw.substring(at + 6, at + 8), 16)))
+    }
+    final Map<Integer, Object> tags = decodeXiaomiTags(hex)
+    logDebug "parseXiaomiLegacyStruct: 0x${descMap.attrId} tags=${tags}"
+    if (tags[0x01] != null) {
+        final int tenths = Math.round((tags[0x01] as Integer) / 100.0) as int
+        if (this.respondsTo('sendBatteryVoltageEvent')) {
+            sendBatteryVoltageEvent(tenths)
+            if (settings.voltageToPercent) { sendBatteryVoltageEvent(tenths, true) }
+        }
+        else { logDebug "parseXiaomiLegacyStruct: battery ${tags[0x01]} mV (no battery library included)" }
+    }
+    parseXiaomiClusterTags(tags)
+    if (this.respondsTo('customParseXiaomiLegacyTags')) { customParseXiaomiLegacyTags(tags) }
+}
+
 /**
  *  Reads a specified number of little-endian bytes from a given
  *  ByteArrayInputStream and returns a BigInteger.
@@ -284,7 +309,7 @@ private Map<Integer, Object> decodeXiaomiTags(final String hexString) {
                 int tag = stream.read()
                 int dataType = stream.read()
                 Object value
-                if (DataType.isDiscrete(dataType)) {
+                if (dataType in [0x41, 0x42]) {    // only octet/character strings are length-prefixed; isDiscrete() also matches boolean, bitmap, enum
                     int length = stream.read()
                     byte[] byteArr = new byte[length]
                     stream.read(byteArr, 0, length)

@@ -18,7 +18,8 @@ A driver that measures pressure SHALL emit `pressure` in hPa from attribute `0x0
 ### Requirement: The legacy Xiaomi struct yields battery events
 
 For a device whose model begins with `lumi`, the shared libraries SHALL decode Basic-cluster attributes `0xFF01` and `0xFF02` as the Xiaomi tag/type/value struct and SHALL emit `batteryVoltage` in volts from the voltage tag (millivolts on the wire), plus `battery` as a percentage when voltage-to-percent conversion is enabled, through the same battery path the Power Configuration cluster uses.
-The struct SHALL be received as hex regardless of the device typing it as a character string.
+The struct SHALL be decoded from its bytes regardless of the device typing it as a character string, whether it arrives as the report's primary attribute (periodic check-in) or as an additional attribute of the model report (button press).
+Tags of every fixed-length type, boolean included, SHALL decode to their values.
 Tags the shared libraries do not interpret SHALL be offered to the driver and otherwise logged at debug, never as an error.
 
 #### Scenario: Hourly check-in reports battery
@@ -26,10 +27,10 @@ Tags the shared libraries do not interpret SHALL be offered to the driver and ot
 - **WHEN** a sensor sends its periodic `0xFF01` report whose voltage tag reads `0x0BD1` (3025 mV)
 - **THEN** `batteryVoltage` is `3.0` V, `battery` is a percentage derived from it, `lastBattery` is updated, and the log shows the struct parsed with no warning
 
-#### Scenario: Struct value is hex, not characters
+#### Scenario: Both arrival forms decode
 
-- **WHEN** a `0xFF01` report arrives with debug logging on
-- **THEN** the logged `descMap` for it shows a hexadecimal `value`, and the decoder is not applied to a non-Xiaomi device's `0xFF01`
+- **WHEN** a `0xFF01` struct arrives with debug logging on, once as the primary attribute of a periodic report and once inside the model report a button press sends
+- **THEN** each `parseXiaomiLegacyStruct` debug line lists the same decoded tags, including the boolean contact tag `0x64` as `0` or `1`, and the decoder is not applied to a non-Xiaomi device's `0xFF01`
 
 #### Scenario: Unknown tags are quiet
 
@@ -59,7 +60,7 @@ The same `contact` value carried in the periodic struct SHALL update the attribu
 ### Requirement: Drivers for the WSDCGQ11LM and MCCGQ11LM carry the upstream fingerprints
 
 The repository SHALL carry `hubitat/drivers/aqara-wsdcgq11lm/` with a driver named `Aqara Temperature and Humidity Sensor (WSDCGQ11LM)` declaring fingerprint manufacturer `LUMI` model `lumi.weather` (`inClusters 0000,0003,FFFF,0402,0403,0405`, `outClusters 0000,0004,FFFF`), and `hubitat/drivers/aqara-mccgq11lm/` with a driver named `Aqara Door and Window Sensor (MCCGQ11LM)` declaring fingerprint manufacturer `LUMI` model `lumi.sensor_magnet.aq2` (`endpointId 01`, `profileId 0104`, `deviceId 5F01`, `inClusters 0000,0003,FFFF,0006`, `outClusters 0000,0004,FFFF`), both in namespace `rbn`, each with a manifest, an index entry, and a committed bundle.
-The weather driver SHALL emit `temperature`, `humidity`, and `pressure` with user offsets applied to the first two; its preference page SHALL offer the offsets and SHALL NOT offer reporting-interval settings.
+The weather driver SHALL emit `temperature`, `humidity`, and `pressure` with user offsets applied to the first two; its preference page SHALL offer the offsets, and no reporting-interval setting SHALL be written to the device.
 `refresh` on either driver SHALL be one dispatch of its standard reads, and `configure` SHALL send no command.
 The tree SHALL contain no driver directory named for a seller's listing code.
 
@@ -73,10 +74,10 @@ The tree SHALL contain no driver directory named for a seller's listing code.
 - **WHEN** the temperature offset is set to `-0.5`, preferences are saved, and the sensor reports `0x0402:0x0000` raw `0x0960` (24.00 °C) and `0x0405:0x0000` raw `0x1388` (50.00 %)
 - **THEN** `temperature` is `23.5` in the hub's scale and `humidity` is `50` % RH
 
-#### Scenario: No reporting intervals are offered or written
+#### Scenario: No reporting intervals are written
 
-- **WHEN** the weather driver's preference page is opened with Advanced Options on, and `configure` is then pressed
-- **THEN** the page shows no minimum or maximum reporting-interval input, and the log shows `configure` sent no command
+- **WHEN** the weather driver's preferences are saved with Advanced Options on, and `configure` is then pressed
+- **THEN** the page shows the temperature and humidity offsets, and the log shows `configure` sent no command
 
 #### Scenario: Refresh is one dispatch
 

@@ -1,0 +1,18 @@
+{
+  "packageName": "Aqara Door and Window Sensor (MCCGQ11LM)",
+  "author": "John Muchovej",
+  "version": "0.1.1",
+  "minimumHEVersion": "2.3.6.0",
+  "dateReleased": "2026-12-15",
+  "releaseNotes": "Runtime validated on hardware: contact from the On/Off cluster, corrected from the legacy Xiaomi 0xFF01 struct at each check-in, which also carries battery voltage and percentage; health goes offline three to four hours after the last message. To switch a sensor over: select this driver, set Healthcheck Interval to Every 1 Hour, Save Preferences, then press the sensor's button.",
+  "documentationLink": "https://github.com/jmuchovej/homelab/blob/main/hubitat/README.md",
+  "drivers": [
+    {
+      "id": "08efec5b-88b0-4de7-bfab-e1fa54fc31a9",
+      "name": "Aqara Door and Window Sensor (MCCGQ11LM)",
+      "namespace": "rbn",
+      "location": "https://raw.githubusercontent.com/jmuchovej/homelab/main/hubitat/drivers/aqara-mccgq11lm/aqara-mccgq11lm.bundled.groovy",
+      "required": true
+    }
+  ]
+}

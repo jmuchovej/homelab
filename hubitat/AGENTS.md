@@ -119,8 +119,11 @@ Build the list, return or pass it, send once.
 
 ## Inovelli VZM31-SN: parameters and units
 
-`0xFC31` is Inovelli's private cluster; `ClustersMap` routes it to the driver's `customParseInovelliPrivateCluster()` (the one `rbn` addition to `common`'s map).
-Attribute reports on it are parameters (attribute id == parameter number); cluster-specific commands on it are scene buttons and LED events and are logged at debug and dropped until a driver implements them.
+`0xFC31` is Inovelli's private cluster; `ClustersMap` routes it to the driver's `customParseInovelliPrivateCluster()` (an `rbn` addition to `common`'s map).
+Attribute reports on it are parameters (attribute id == parameter number); cluster-specific commands on it are scene buttons and LED events.
+Scene command `0x00` carries `[button, gesture]` and is decoded through the driver's `SceneButtons` table into one physical button event (raw buttons 1–3 = down, up, config; the map itself is in `README.md`).
+Everything else on the cluster is logged at debug and produces no event: LED-effect commands, aux-switch buttons (raw 4–6, sent only with parameter 123 on, which the driver does not expose), and any gesture byte outside 0–6.
+The button count and supported values are announced from `customInitEvents()`, which `common` runs on install and on the first parse, `refresh`, `configure`, or `updated` after `version()` changes — there is no Initialize command, and `loadAllDefaults` (which also reaches it) clears `state.parameters`, so never use it to re-announce buttons.
 
 - **The device is the source of truth for parameters.**
   `refresh` reads every row of the driver's `Parameters` table into `settings.parameter<N>` and `state.parameters`; `customUpdated()` writes only parameters whose preference differs from the last value the device reported, then reads them back; there is no `customConfigureDevice()`, so `configure` writes nothing on `0xFC31`.
@@ -139,6 +142,24 @@ Attribute reports on it are parameters (attribute id == parameter number); clust
 - **Orphaned Zigbee device** (joined to the hub's network, no device record — shows as `[Unknown, <nwk>]` in `/hub/zigbee/getChildAndRouteInfo`, never searches for a network, ignores discovery and resets): learn its IEEE by paging a nearby router's neighbour table (ZDO `0x0031`, three entries per `0x8031` page), send it an addressed ZDO management leave (`he raw 0x<nwk> 0 0 0x0034 {00 <ieee LE> 00} {0x0000}`), hold discovery open by polling `GET /hub/searchZigbeeDevices/REGULAR` every 5 s (each call opens a 90 s window), then power-cycle the device.
   It does not leave, but its next power-up announce is accepted and the hub creates the record (generic `Device` driver; set the right one by hand).
   Verified twice on Hue LCB002 bulbs, 2026-10-04; a power cycle without the preceding leave did nothing.
+
+## Old-generation Xiaomi sensors: the `0xFF01` struct and sleepy devices
+
+The MCCGQ11LM and WSDCGQ11LM report battery only inside the Basic-cluster `0xFF01` struct (tag/type/value, the same layout as `0xFCC0:0x00F7`).
+`common`'s `standardParseBasicCluster()` routes `0xFF01`/`0xFF02` to `xiaomi`'s `parseXiaomiLegacyStruct()` when it exists, which emits battery from tag `0x01` (millivolts), runs `parseXiaomiClusterTags()`, then offers the tags to the driver's `customParseXiaomiLegacyTags(tags)` — the driver hook, which is where the contact driver reads tag `0x64`.
+`0x0403: 'Pressure'` is the second `rbn` addition to `ClustersMap`; the weather driver owns `customParsePressureCluster()`.
+
+- **The struct arrives in two forms, and both paths are deliberate — do not "fix" either.**
+  Inside the button-press model report (`0x0005` with `0xFF01` in `additionalAttrs`), `myParseDescriptionAsMap()`'s `01FF42`→`01FF41` rewrite makes the hub hand over hex with the length byte consumed.
+  As a report's primary attribute (the periodic check-in), the hub takes `encoding` and `value` from the description's own fields, which the rewrite does not reach, so `value` is characters (`encoding` `42`); `parseXiaomiLegacyStruct()` reads the bytes from `raw` instead, after `<attrId LE> 41 <length>`.
+  Verified 2026-12-15 on both devices.
+- `decodeXiaomiTags()` length-prefixes only types `0x41`/`0x42`.
+  Upstream tested `DataType.isDiscrete()`, which in ZCL also covers boolean, bitmap, and enum, and read the contact tag (`64 10 00`) as an empty string; do not restore it.
+- **Sleepy devices** answer nothing while asleep, so their drivers use the activity health check (any message counts; polling would mark a healthy sensor offline) and define `customRefresh()` with only their standard reads, which also keeps `batteryRefresh`'s `0x0001` read out of `refresh`.
+  A refresh to a sleeping device is silently unanswered; the "no response received" warning is `ping`'s.
+- A driver swap schedules no health check until the first Save Preferences, for the settings-row reason in the VZM31-SN section; the driver's `customInitializeVars()` writes of `healthCheckInterval` `60` and `voltageToPercent` are dropped until then.
+- **An uncaught exception in `parse()` discards that run's state changes**: while the boolean-tag fault threw, every struct logged `parentNWK changed from n/a`, because `state.health['parentNWK']` never persisted.
+  A warning that repeats as if state never saved is a sign the same handler is throwing.
 
 ## Platform limits
 

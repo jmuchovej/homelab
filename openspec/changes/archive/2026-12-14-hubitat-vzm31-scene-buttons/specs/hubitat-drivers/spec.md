@@ -81,7 +81,7 @@ The driver SHALL declare the pushable, double-tappable, holdable, and releasable
 
 #### Scenario: Buttons are known before the first press
 
-- **WHEN** the driver is selected for a dimmer and Initialize is pressed, before any paddle press
+- **WHEN** the driver is selected for a dimmer and `refresh` is pressed, before any paddle press
 - **THEN** the device page shows `numberOfButtons` `12` and the four supported button values, and the capabilities list includes the four button capabilities
 
 ### Requirement: The button map is documented
