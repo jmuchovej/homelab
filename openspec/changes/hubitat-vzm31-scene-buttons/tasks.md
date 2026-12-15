@@ -20,8 +20,8 @@
 
 ## 4. Rollout to the other nine switches
 
-- [ ] 4.1 For each of devices 2, 3, 4, 5, 6, 7, 49, 50, 53: press `refresh` and Configure, run `readBindings`, and tap up once; verify the endpoint 2 `0xFC31` hub binding is present, existing group bindings are unchanged, and one `pushed 2` event appears
-- [ ] 4.2 Reload the Hubitat integration in Home Assistant; verify every switch shows 12 button event entities and none of them carries a `_2` suffix
+- [x] 4.1 For each of devices 2, 3, 4, 5, 6, 7, 49, 50, 53: press `refresh` and Configure, run `readBindings`, and tap up once; verify the endpoint 2 `0xFC31` hub binding is present, existing group bindings are unchanged, and one `pushed 2` event appears
+- [x] 4.2 Reload the Hubitat integration in Home Assistant; verify every switch shows 12 button event entities and none of them carries a `_2` suffix
 
 ## Workflow follow-up
 
