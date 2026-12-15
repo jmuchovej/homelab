@@ -108,6 +108,8 @@ A driver therefore implements only the clusters where its device is non-standard
 
 - **`ClustersMap` is the registry.**
   A cluster absent from it is logged as unknown and never dispatched; a new private cluster (e.g. Inovelli `0xFC31`) must be added there, in `common`, before any handler for it can run.
+- `0x0300` (`ColorControl`) is an ordinary registry entry; upstream's two `0x0300` special cases in `parse()` and the missing-handler warning are gone and must not come back.
+  Every `standardParse*Cluster` takes the dispatcher's one `descMap` argument, and a multi-attribute read or report reaches it one attribute per call (`common` splits `additionalAttrs`), so a handler never parses an attribute list itself.
 - A driver cannot define `parse()` (duplicate method with the library).
 - Lifecycle hooks the libraries resolve the same way: `customRefresh`, `customConfigureDevice`, `customInitializeDevice`, `customInitializeVars`, `customInitEvents`, `customAqaraBlackMagic`, `customcheckDriverVersion`, `customParseDefaultCommandResponse`, and the per-library `*InitializeVars` / `*Refresh` handlers named in `initializeVars()` and `refresh()`.
 
@@ -161,6 +163,21 @@ The MCCGQ11LM and WSDCGQ11LM report battery only inside the Basic-cluster `0xFF0
 - **An uncaught exception in `parse()` discards that run's state changes**: while the boolean-tag fault threw, every struct logged `parentNWK changed from n/a`, because `state.health['parentNWK']` never persisted.
   A warning that repeats as if state never saved is a sign the same handler is throwing.
 
+## Colour lights: the `color` library and the LM052
+
+`color` is upstream's `ctLib` and `rgbLib` merged.
+`setColorTemperature()` sends the real Move to Color Temperature command (`0x0A`) in mireds, clamped to the `0x400B`/`0x400C` range read on `configure`; `setColor()` sends Move to Hue and Saturation (`0x06`); X/Y reports are parsed but X/Y is never sent.
+
+- **`state.cmds` is shared with `level` on purpose**: a colour and a level sent together leave as one dispatch.
+  Inside that dispatch every level and colour command carries an explicit 200 ms delay (`zigbee.command(cluster, cmd, [:], 200, …)`, with Move to Level built by hand), because `zigbee.setLevel()` and `zigbee.command()` without a delay append 2 s after each command and the colour visibly lagged the level.
+- **Colour mode is inferred, then read back.**
+  `setColor`/`setColorTemperature` set `colorMode` from the command at once and queue a `0x0300:0x0008` read behind it, because a device may refuse to report colour mode: the LM052 holds seven reporting entries and answers the eighth with `0x89` Insufficient Space, and turning X/Y reporting off (maximum `0xFFFF`) frees no entry.
+  Do not drop X/Y reporting to make room; it buys nothing.
+- **`probe` and `push` do not catch a missing `zigbee.*` overload.**
+  Groovy resolves those calls at run time, so `zigbee.levelConfig(1, 300, 1)` compiled and then threw `MissingMethodException` on the first `configure`; reporting goes through `zigbee.configureReporting()` only.
+- A colour-temperature report of 0 mireds (the LM052 sends one after a power cut) is ignored, not converted.
+- Upstream's commented-out `startLevelChange`/`stopLevelChange` and its varargs `min`/`max` helpers were dropped and must not be re-added; `List.min()`/`max()` replace the helpers.
+
 ## Platform limits
 
 - A method larger than ~64 KB fails to compile ("Method too large").
@@ -175,7 +192,7 @@ Every forked file keeps its upstream Apache-2.0 header verbatim and carries, dir
 
 To pull an upstream fix: diff `Libraries/<upstreamName>.groovy` in `kkossev/Hubitat` between the sha in the provenance line and upstream HEAD — upstream against upstream, so the diff is unaffected by the formatting applied here — apply the hunks by hand to `hubitat/libraries/<name>.groovy`, let `nix fmt` reformat the result, update the sha in the provenance line and the README row, re-bundle, `probe`, and re-verify on a device.
 Never diff the local file against upstream directly; the formatter's changes drown the real ones.
-Mapping: `commonLib→common`, `onOffLib→switch`, `xiaomiLib→xiaomi`, `buttonLib→button`, `batteryLib→battery`, `levelLib→level`, `energyLib→meter`, `reportingLib→reporting`.
+Mapping: `commonLib→common`, `onOffLib→switch`, `xiaomiLib→xiaomi`, `buttonLib→button`, `batteryLib→battery`, `levelLib→level`, `energyLib→meter`, `reportingLib→reporting`, `ctLib`+`rgbLib→color` (diff both upstream files).
 
 Do not create a `vendor/` directory or keep unmodified upstream copies for reference; the provenance sha plus the upstream repo is the reference.
 
@@ -189,6 +206,9 @@ If a future device speaks Tuya `0xEF00`, that is a deliberate re-introduction, n
 `battery`: the `isTuya()` branch in the percentage handler, `tuyaToBatteryLevel()`, `handleTuyaBatteryLevel()`.
 
 Everything Aqara/Xiaomi (`aqaraBlackMagic()`, `updateAqaraVersion()`, `isAqara()`, all of `xiaomi`) is intentionally kept.
+
+The LM052 driver's do-not-disturb is Tuya's manufacturer-specific command `0xFA` on `0x0300`, sent with `zigbee.command`; it is deliberate and is not a re-introduction of the `0xEF00` path.
+The strip's `0xEF00` frames, if any, still log as an unknown cluster.
 
 ## Verifying on the hub
 

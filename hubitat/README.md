@@ -84,6 +84,19 @@ They take no configuration, answer reads only while awake, and check in roughly 
 - **Reporting intervals** appear under Advanced Options but are never written to the sensor: the minimum only spaces temperature and humidity events on the hub, and the maximum does nothing.
 - **A sensor that has dropped off the network** (absent from the hub's Zigbee routing table) needs a fresh CR2032 and a re-pair: start Zigbee discovery, hold the button about 5 s until it blinks blue three times, then short-press it every 2 s or so for half a minute to keep it awake through the join. It rejoins its existing device record and keeps the driver.
 
+## BTF LM052 LED strip controllers
+
+`BTF LED Strip Controller (LM052)` runs the Tuya `TS0505B` (`_TZB210_tmi0rihb`) RGB+CCT controller: on/off, level, colour as hue and saturation, and colour temperature on the strip's white channels.
+
+1. **Select the driver and Save Preferences once.** The save creates the preference rows; it sends nothing to the strip while do-not-disturb is left blank.
+2. **Press `refresh`, then `configure` once.** Configure binds the strip to the hub and sets up reporting for on/off, level, hue, saturation, X/Y, and colour temperature. The log then shows one `zigbee configure reporting error: Insufficient Space` for colour mode: the strip holds seven reporting entries and colour mode is the eighth. That warning is expected.
+
+- **Colour mode** cannot be reported, so the driver sets `colorMode` from the command it sends (`setColor` → `RGB`, `setColorTemperature` → `CT`) and reads the strip's mode back in the same dispatch. A colour change made outside the hub updates hue and saturation from the strip's reports but leaves `colorMode` alone until the next command.
+- **Changes from elsewhere** arrive as reports within about a second; a level set through a Hubitat group with Zigbee group messaging is reflected on the strip's page with no refresh. The strip also re-sends every reported value every 5 minutes.
+- **Power restore** is not configurable: the strip answers neither the standard `0x4003` attribute nor Tuya's `0x8002`, so the driver has no setting for it. Both strips came back on at their previous level after a mains cycle.
+- **Do not disturb** (Tuya: two consecutive switch-ons are needed to light the strip after a power cut) is sent only when the preference changes. The strip cannot report it, so the preference shows the last value this driver sent, not what the strip holds.
+- **Rollback** is reselecting the built-in driver on the device page; the strip keeps its pairing.
+
 ## Commands
 
 All of these are `uv run --package hubitat -m hubitat <command>` at the repository root; the `just` recipes just save the typing.
@@ -132,6 +145,7 @@ Do not read "compiles" as "works".
 | `battery`   | runtime-verified | Cube     | 2026-10-02 |
 | `temperature` | runtime-verified | WSDCGQ11LM | 2026-12-15 |
 | `humidity`  | runtime-verified | WSDCGQ11LM | 2026-12-15 |
+| `color`     | runtime-verified | LM052    | 2026-12-15 |
 
 What the VZM31-SN run exercised: driver swap, `refresh` as a single dispatch of four reads, `on`/`off` from the hub, paddle on/off and hold-to-dim as physical events, power (÷10) and energy (÷100) against the raw hex, and Inovelli's private cluster logged as unknown with no error.
 Not exercised: `setLevel` from the hub, because the test switch drives a non-dimmable load; physical level events were seen.
@@ -141,7 +155,10 @@ What the Cube run exercised, on two paired T1 Pros: pairing onto the driver by f
 The old-generation Xiaomi run (2026-12-14/15, device 61 on the MCCGQ11LM driver, device 28 on the WSDCGQ11LM driver) exercised: the `0xFF01` struct decoded in both arrival forms — inside the button-press model report and as a report's primary attribute, the periodic form — into `batteryVoltage` 3.0 V and `battery` 80 %, with unknown tags at debug and the boolean contact tag matching `contact`; `contact` open and closed from the On/Off cluster as physical events; temperature, humidity, and pressure (raw `0x03E6`, 998 hPa) from the standard clusters with the temperature offset applied in °F and the struct's duplicate readings ignored; `refresh` as one dispatch (one read on the contact sensor, three on the weather sensor) and `configure` sending nothing; the 1-hour activity health check scheduled on Save Preferences, and device 28 turning `offline` about four hours after its last message; on device 61 at a 2-minute interval with the battery out, three missed checks and `offline` 7½ minutes after the save, with no ping or read sent, and `online` again on the first message after the battery went back.
 Not observable: a read to a sleeping sensor, which goes unanswered by design, so `refresh` was confirmed only as sent, or as answered within seconds of a button press.
 The run found and fixed two decoder faults before release: upstream's TLV reader length-prefixed boolean tags, and the periodic report's struct reaches the driver as characters and is now read from `raw`.
-A driver is validated only for the behaviour its row's libraries were exercised on; the Inovelli dimmer driver covers `common`, `switch`, `level`, `meter`, `reporting`, `button`, the Aqara Cube driver covers `common`, `switch`, `xiaomi`, `button`, `battery`, the MCCGQ11LM driver covers `common`, `xiaomi`, `battery`, and the WSDCGQ11LM driver covers `common`, `xiaomi`, `battery`, `temperature`, `humidity`.
+The LM052 run (2026-12-15, devices 36 and 35, both swapped from the built-in driver) exercised: `refresh` as one dispatch whose colour read the strip answers in a single frame, parsed one attribute at a time; `configure` with Success for seven reporting entries and colour mode refused with `0x89`; `setLevel`, `setColor`, and `setColorTemperature` from the device page and from Home Assistant, each one dispatch with the colour-mode read back agreeing with the mode the driver had set, hue within 1 of the request and colour temperature within 15 K (the strip works in whole mireds: 2700 K → 2703 K, 5834 K → 5848 K); a level set through group 52 followed by the strip's report with no refresh; do-not-disturb sent once on enable, nothing on an unchanged save, once on disable, and no `0xEF00` frame; a mains cycle on each strip with unsolicited reports within a second of rejoin; and on device 35 every attribute carrying an event dated after the swap.
+The run found and fixed three faults before release: `zigbee.levelConfig()` takes no reporting arguments on Hubitat and threw on the first `configure`; a colour sent with a level went out 2 s after it (the hub's default command delay); and saturation 0 was named Red.
+Two observations were left as they are: after a power cut the strip reports its stored hue and saturation while in colour-temperature mode, which updates `color` but not `colorName`; and the first `configure` on device 35, with debug logging off, logged about 120 alternating on/off events in 7 s while the light stayed steady, which did not recur on any later refresh or configure.
+A driver is validated only for the behaviour its row's libraries were exercised on; the Inovelli dimmer driver covers `common`, `switch`, `level`, `meter`, `reporting`, `button`, the Aqara Cube driver covers `common`, `switch`, `xiaomi`, `button`, `battery`, the MCCGQ11LM driver covers `common`, `xiaomi`, `battery`, the WSDCGQ11LM driver covers `common`, `xiaomi`, `battery`, `temperature`, `humidity`, and the LM052 driver covers `common`, `switch`, `level`, `color`.
 
 ## Attribution
 
@@ -161,6 +178,7 @@ Per Apache-2.0 §4 those in-file notices are the authoritative record; this tabl
 | `libraries/reporting.groovy`                         | `Libraries/reportingLib.groovy`                      | `0bf47407` | identity only                                              |
 | `libraries/temperature.groovy`                       | `Libraries/temperatureLib.groovy`                    | `0bf47407` | identity only                                              |
 | `libraries/humidity.groovy`                          | `Libraries/humidityLib.groovy`                       | `0bf47407` | identity only                                              |
+| `libraries/color.groovy`                             | `Libraries/ctLib.groovy` and `Libraries/rgbLib.groovy` | `0bf47407` | yes — the two merged; real colour-temperature and hue/saturation commands; one attribute per parse call; colour mode set from the command and read back; 200 ms command delays; dead code removed; identity |
 | `drivers/aqara-cube-t1-pro/aqara-cube-t1-pro.groovy` | `Drivers/Aqara Cube T1 Pro/Aqara_Cube_T1_Pro.groovy` | `0bf47407` | identity only — includes, namespace, `importUrl`           |
 
 "Identity" means: `namespace` set to `rbn`, `name` set to the file's stem, upstream `importUrl`/`documentationLink` cleared, provenance notice added.
