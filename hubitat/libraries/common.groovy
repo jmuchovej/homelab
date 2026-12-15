@@ -20,7 +20,9 @@ library(
   *  Modified for the rbn namespace: Tuya code path removed (0xEF00 cluster handling, E00x pre-parsers in parse(),
   *  Tuya command builders and constants, tuyaTest/tuyaBlackMagic/queryAllTuyaDP, isTuya/updateTuyaVersion); identity;
   *  ClustersMap gains 0xFC31 'InovelliPrivate' so the Inovelli VZM31-SN driver's customParseInovelliPrivateCluster() is dispatched;
-  *  parseZdoClusters() logs the binding-table response 0x8033 at debug instead of warning, since customParseZdoClusters() consumes it.
+  *  parseZdoClusters() logs the binding-table response 0x8033 at debug instead of warning, since customParseZdoClusters() consumes it;
+  *  ClustersMap gains 0x0403 'Pressure'; myParseDescriptionAsMap() retypes Aqara 0xFF01/0xFF02 from 0x42 to 0x41 so the value
+  *  stays hex, and standardParseBasicCluster() hands those attributes to rbn.xiaomi's parseXiaomiLegacyStruct().
   *
   * This library is inspired by @w35l3y work on Tuya device driver (Edge project).
   * For a big portions of code all credits go to Jonathan Bradshaw.
@@ -218,7 +220,7 @@ public void parse(final String description) {
 @Field static final Map<Integer, String> ClustersMap = [
     0x0000: 'Basic',             0x0001: 'Power',            0x0003: 'Identify',         0x0004: 'Groups',           0x0005: 'Scenes',       0x0006: 'OnOff',           0x0007:'onOffConfiguration',      0x0008: 'LevelControl',
     0x000C: 'AnalogInput',       0x0012: 'MultistateInput',  0x0020: 'PollControl',      0x0102: 'WindowCovering',   0x0201: 'Thermostat',  0x0204: 'ThermostatConfig',/*0x0300: 'ColorControl',*/
-    0x0400: 'Illuminance',       0x0402: 'Temperature',      0x0405: 'Humidity',         0x0406: 'Occupancy',        0x042A: 'Pm25',         0x0500: 'IAS',             0x0702: 'Metering',
+    0x0400: 'Illuminance',       0x0402: 'Temperature',      0x0403: 'Pressure',         0x0405: 'Humidity',        0x0406: 'Occupancy',        0x042A: 'Pm25',         0x0500: 'IAS',             0x0702: 'Metering',
     0x0B04: 'ElectricalMeasure', 0xE001: 'E0001',            0xE002: 'E002',             0xEC03: 'EC03',             0xFC03: 'FC03',            0xFC11: 'FC11',            0xFC7E: 'AirQualityIndex', // Sensirion VOC index
     0xFC80: 'FC80',              0xFC81: 'FC81',             0xFCC0: 'XiaomiFCC0',       0xED00: 'ED00',             0xFC31: 'InovelliPrivate'
 ]
@@ -581,6 +583,10 @@ private void standardParseBasicCluster(final Map descMap) {
             logInfo "device firmware version is ${version}"
             updateDataValue('softwareBuild', version)
             break
+        case [0xFF01, 0xFF02]:       // legacy Xiaomi tag/type/value struct, decoded by rbn.xiaomi
+            if (this.respondsTo('parseXiaomiLegacyStruct')) { parseXiaomiLegacyStruct(descMap) }
+            else { logDebug "Basic cluster attribute 0x${descMap.attrId} (Xiaomi struct, no decoder included): ${descMap.value}" }
+            break
         default:
             logDebug "zigbee received unknown Basic cluster attribute 0x${descMap.attrId} (value ${descMap.value})"
             break
@@ -606,6 +612,8 @@ void isRefreshRequestClear() { state.states['isRefresh'] = false }
 
 Map myParseDescriptionAsMap(String description) {
     Map descMap = [:]
+    // Xiaomi types the 0xFF01/0xFF02 struct as a character string (0x42); retyped as an octet string (0x41) it stays hex.
+    if (isAqara()) { description = description.replace('01FF42', '01FF41').replace('02FF42', '02FF41') }
     try {
         descMap = zigbee.parseDescriptionAsMap(description)
     }

@@ -1,0 +1,18 @@
+{
+  "packageName": "Aqara Temperature and Humidity Sensor (WSDCGQ11LM)",
+  "author": "John Muchovej",
+  "version": "0.1.1",
+  "minimumHEVersion": "2.3.6.0",
+  "dateReleased": "2026-12-15",
+  "releaseNotes": "Runtime validated on hardware: temperature, humidity, and pressure (now hPa, was kPa on the built-in driver) from the standard clusters, battery voltage and percentage from the legacy Xiaomi 0xFF01 struct; health goes offline three to four hours after the last message. To switch a sensor over: select this driver, set Healthcheck Interval to Every 1 Hour, Save Preferences, then press the sensor's button.",
+  "documentationLink": "https://github.com/jmuchovej/homelab/blob/main/hubitat/README.md",
+  "drivers": [
+    {
+      "id": "0cd23b30-20d3-4407-8d99-c130d89ab26a",
+      "name": "Aqara Temperature and Humidity Sensor (WSDCGQ11LM)",
+      "namespace": "rbn",
+      "location": "https://raw.githubusercontent.com/jmuchovej/homelab/main/hubitat/drivers/aqara-wsdcgq11lm/aqara-wsdcgq11lm.bundled.groovy",
+      "required": true
+    }
+  ]
+}
