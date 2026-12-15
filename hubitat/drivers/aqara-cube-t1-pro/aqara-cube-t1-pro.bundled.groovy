@@ -44,10 +44,10 @@ deviceType = "AqaraCube"
 @Field static final String DEVICE_TYPE = "AqaraCube"
 
 // #include rbn.common  -- included at line 384
-// #include rbn.switch  -- included at line 1628
-// #include rbn.xiaomi  -- included at line 1871
-// #include rbn.button  -- included at line 2196
-// #include rbn.battery  -- included at line 2281
+// #include rbn.switch  -- included at line 1636
+// #include rbn.xiaomi  -- included at line 1879
+// #include rbn.button  -- included at line 2222
+// #include rbn.battery  -- included at line 2307
 
 metadata {
     definition (
@@ -403,1226 +403,1234 @@ library( // rbn.common#L2
   *  Modified for the rbn namespace: Tuya code path removed (0xEF00 cluster handling, E00x pre-parsers in parse(),
   *  Tuya command builders and constants, tuyaTest/tuyaBlackMagic/queryAllTuyaDP, isTuya/updateTuyaVersion); identity;
   *  ClustersMap gains 0xFC31 'InovelliPrivate' so the Inovelli VZM31-SN driver's customParseInovelliPrivateCluster() is dispatched;
-  *  parseZdoClusters() logs the binding-table response 0x8033 at debug instead of warning, since customParseZdoClusters() consumes it.
+  *  parseZdoClusters() logs the binding-table response 0x8033 at debug instead of warning, since customParseZdoClusters() consumes it;
+  *  ClustersMap gains 0x0403 'Pressure'; myParseDescriptionAsMap() retypes Aqara 0xFF01/0xFF02 from 0x42 to 0x41 so the value
+  *  stays hex, and standardParseBasicCluster() hands those attributes to rbn.xiaomi's parseXiaomiLegacyStruct().
   *
   * This library is inspired by @w35l3y work on Tuya device driver (Edge project).
   * For a big portions of code all credits go to Jonathan Bradshaw.
-  *  Changelog: https://github.com/jmuchovej/homelab/blob/main/hubitat/libraries/common.groovy#L29-L53
+  *  Changelog: https://github.com/jmuchovej/homelab/blob/main/hubitat/libraries/common.groovy#L31-L55
 */
 
-String commonLibVersion() { '4.1.1' } // rbn.common#L56
-String commonLibStamp() { '2026/08/23 4:28 PM' } // rbn.common#L57
-
-import groovy.transform.Field // rbn.common#L59
-import hubitat.device.HubMultiAction // rbn.common#L60
-import hubitat.device.Protocol // rbn.common#L61
-import hubitat.helper.HexUtils // rbn.common#L62
-import hubitat.zigbee.zcl.DataType // rbn.common#L63
-import java.util.concurrent.ConcurrentHashMap // rbn.common#L64
-import groovy.json.JsonOutput // rbn.common#L65
-import groovy.transform.CompileStatic // rbn.common#L66
-import java.math.BigDecimal // rbn.common#L67
-
-metadata { // rbn.common#L69
-        if (_DEBUG) { // rbn.common#L70
-            command 'test', [[name: 'test', type: 'STRING', description: 'test', defaultValue : '']] // rbn.common#L71
-            command 'testParse', [[name: 'testParse', type: 'STRING', description: 'testParse', defaultValue : '']] // rbn.common#L72
-        } // rbn.common#L73
-
-        capability 'Configuration' // rbn.common#L76
-        capability 'Refresh' // rbn.common#L77
-        capability 'HealthCheck' // rbn.common#L78
-        capability 'PowerSource' // rbn.common#L79
-
-        attribute 'healthStatus', 'enum', ['unknown', 'offline', 'online'] // rbn.common#L82
-        attribute 'rtt', 'number' // rbn.common#L83
-        attribute '_status_', 'string' // rbn.common#L84
-
-        command 'configure', [[name:"✋ This button can not configure battery-powered 'sleepy' devices. Pair the device again to your hub, without deleting it!"]] // rbn.common#L89
-        command 'deviceUtilities', [[name:'⚙️ Advanced administrative and diagnostic commands • Use only when troubleshooting or reconfiguring the device', type: 'ENUM', constraints: ConfigureOpts.keySet() as List<String>]] // rbn.common#L90
-
-        command 'loadAllDefaults', [[name:'⚠️ Erases all preferences, states, scheduled jobs and child devices, then reloads the driver defaults • Use after switching drivers, or when the device was not recognised by an older version']] // rbn.common#L92
-        command 'ping', [[name:'📶 Test device connectivity and measure response time • Updates the RTT attribute with round-trip time in milliseconds']] // rbn.common#L93
-        command 'refresh', [[name:"🔄 Query the device for current state and update the attributes. • ⚠️ Battery-powered 'sleepy' devices may not respond!"]] // rbn.common#L94
-
-        fingerprint profileId:'0104', endpointId:'F2', inClusters:'', outClusters:'', model:'unknown', manufacturer:'unknown', deviceJoinName: 'Zigbee device affected by Hubitat F2 bug' // rbn.common#L97
-
-    preferences { // rbn.common#L99
-
-        if (device) { // rbn.common#L104
-            input name: 'advancedOptions', type: 'bool', title: '<b>Advanced Options</b>', description: 'The advanced options should be already automatically set in an optimal way for your device...Click on the "Save and Close" button when toggling this option!', defaultValue: false // rbn.common#L105
-            if (advancedOptions == true) { // rbn.common#L106
-                input name: 'healthCheckMethod', type: 'enum', title: '<b>Healthcheck Method</b>', options: HealthcheckMethodOpts.options, defaultValue: HealthcheckMethodOpts.defaultValue, required: true, description: 'Method to check device online/offline status.' // rbn.common#L107
-                input name: 'healthCheckInterval', type: 'enum', title: '<b>Healthcheck Interval</b>', options: HealthcheckIntervalOpts.options, defaultValue: HealthcheckIntervalOpts.defaultValue, required: true, description: 'How often the hub will check the device health.<br>3 consecutive failures will result in status "offline"' // rbn.common#L108
-                input name: 'ignoreDuplicatedZigbeeMessages', type: 'bool', title: '<b>Ignore Duplicated Zigbee Messages</b>', defaultValue: false, description: 'Ignore identical Zigbee attribute reports received within short time periods to reduce log spam and redundant processing' // rbn.common#L109
-                input name: 'traceEnable', type: 'bool', title: '<b>Enable trace logging</b>', defaultValue: false, description: 'Turns on detailed extra trace logging for 30 minutes.' // rbn.common#L110
-            } // rbn.common#L111
-        } // rbn.common#L112
-    } // rbn.common#L113
-} // rbn.common#L114
-
-@Field static final Integer IGNORE_DUPLICATED_ZIGBEE_MESSAGES_TIMER = 1000 // rbn.common#L116
-@Field static final Integer DIGITAL_TIMER = 5000 // rbn.common#L117
-@Field static final Integer REFRESH_TIMER = 6000 // rbn.common#L118
-@Field static final Integer DEBOUNCING_TIMER = 300 // rbn.common#L119
-@Field static final Integer COMMAND_TIMEOUT = 10 // rbn.common#L120
-@Field static final Integer MAX_PING_MILISECONDS = 10000 // rbn.common#L121
-@Field static final String  UNKNOWN = 'UNKNOWN' // rbn.common#L122
-@Field static final Integer DEFAULT_MIN_REPORTING_TIME = 10 // rbn.common#L123
-@Field static final Integer DEFAULT_MAX_REPORTING_TIME = 3600 // rbn.common#L124
-@Field static final Integer PRESENCE_COUNT_THRESHOLD = 3 // rbn.common#L125
-@Field static final int DELAY_MS = 200 // rbn.common#L126
-@Field static final Integer INFO_AUTO_CLEAR_PERIOD = 60 // rbn.common#L127
-
-@Field static final Map HealthcheckMethodOpts = [ // rbn.common#L129
-    defaultValue: 1, options: [0: 'Disabled', 1: 'Activity check', 2: 'Periodic polling'] // rbn.common#L130
-] // rbn.common#L131
-@Field static final Map HealthcheckIntervalOpts = [ // rbn.common#L132
-    defaultValue: 240, options: [2: 'Every 2 Mins', 10: 'Every 10 Mins', 30: 'Every 30 Mins', 60: 'Every 1 Hour', 240: 'Every 4 Hours', 720: 'Every 12 Hours'] // rbn.common#L133
-] // rbn.common#L134
-
-@Field static final Map ConfigureOpts = [ // rbn.common#L136
-    '*** LOAD ALL DEFAULTS ***'  : [key:0, function: 'loadAllDefaults'], // rbn.common#L137
-    'Configure the device'       : [key:2, function: 'configureNow'], // rbn.common#L138
-    'Reset Statistics'           : [key:9, function: 'resetStatistics'], // rbn.common#L139
-    'Delete All Preferences'     : [key:4, function: 'deleteAllSettings'], // rbn.common#L140
-    'Delete All Current States'  : [key:5, function: 'deleteAllCurrentStates'], // rbn.common#L141
-    'Delete All Scheduled Jobs'  : [key:6, function: 'deleteAllScheduledJobs'], // rbn.common#L142
-    'Delete All State Variables' : [key:7, function: 'deleteAllStates'], // rbn.common#L143
-    'Delete All Child Devices'   : [key:8, function: 'deleteAllChildDevices'] // rbn.common#L144
-] // rbn.common#L145
-
-public boolean isVirtual() { device.controllerType == null || device.controllerType == '' } // rbn.common#L147
-
-public void parse(final String description) { // rbn.common#L153
-    Map stateCopy = state // rbn.common#L154
-    checkDriverVersion(stateCopy) // rbn.common#L155
-    if (state.stats != null) { state.stats?.rxCtr= (state.stats?.rxCtr ?: 0) + 1 } else { state.stats = [:] } // rbn.common#L156
-    if (state.lastRx != null) { state.lastRx?.timeStamp = unix2formattedDate(now()) } else { state.lastRx = [:] } // rbn.common#L157
-    unscheduleCommandTimeoutCheck(state) // rbn.common#L158
-    setHealthStatusOnline(state) // rbn.common#L159
-
-    if (description?.startsWith('zone status')  || description?.startsWith('zone report')) { // rbn.common#L161
-        logDebug "parse: zone status: $description" // rbn.common#L162
-        if (this.respondsTo('customParseIasMessage')) { customParseIasMessage(description) } // rbn.common#L163
-        else if (this.respondsTo('standardParseIasMessage')) { standardParseIasMessage(description) } // rbn.common#L164
-        else if (this.respondsTo('parseIasMessage')) { parseIasMessage(description) } // rbn.common#L165
-        else { logDebug "ignored IAS zone status (no IAS parser) description: $description" } // rbn.common#L166
-        return // rbn.common#L167
-    } // rbn.common#L168
-    else if (description?.startsWith('enroll request')) { // rbn.common#L169
-        logDebug "parse: enroll request: $description" // rbn.common#L170
-
-        if (settings?.logEnable) { logInfo 'Sending IAS enroll response...' } // rbn.common#L172
-        List<String> cmds = zigbee.enrollResponse() + zigbee.readAttribute(0x0500, 0x0000) // rbn.common#L173
-        logDebug "enroll response: ${cmds}" // rbn.common#L174
-        sendZigbeeCommands(cmds) // rbn.common#L175
-        return // rbn.common#L176
-    } // rbn.common#L177
-
-    final Map descMap = myParseDescriptionAsMap(description) // rbn.common#L179
-
-    if (!isChattyDeviceReport(descMap)) { logDebug "parse: descMap = ${descMap} description=${description }" } // rbn.common#L181
-    if (isSpammyDeviceReport(descMap)) { return } // rbn.common#L182
-
-    if (descMap.profileId == '0000') { // rbn.common#L184
-        parseZdoClusters(descMap) // rbn.common#L185
-        return // rbn.common#L186
-    } // rbn.common#L187
-    if (descMap.isClusterSpecific == false) { // rbn.common#L188
-        parseGeneralCommandResponse(descMap) // rbn.common#L189
-        return // rbn.common#L190
-    } // rbn.common#L191
-
-    if (standardAndCustomParseCluster(descMap, description)) { return } // rbn.common#L193
-
-    switch (descMap.clusterInt as Integer) { // rbn.common#L195
-        case 0x000C : // rbn.common#L196
-            if (this.respondsTo('customParseAnalogInputClusterDescription')) { // rbn.common#L197
-                customParseAnalogInputClusterDescription(descMap, description) // rbn.common#L198
-                descMap.remove('additionalAttrs')?.each { final Map map -> customParseAnalogInputClusterDescription(descMap + map, description) } // rbn.common#L199
-            } // rbn.common#L200
-            break // rbn.common#L201
-        case 0x0300 : // rbn.common#L202
-            if (this.respondsTo('standardParseColorControlCluster')) { // rbn.common#L203
-                standardParseColorControlCluster(descMap, description) // rbn.common#L204
-                descMap.remove('additionalAttrs')?.each { final Map map -> standardParseColorControlCluster(descMap + map, description) } // rbn.common#L205
-            } // rbn.common#L206
-            break // rbn.common#L207
-        default: // rbn.common#L208
-            if (settings.logEnable) { // rbn.common#L209
-
-                String clusterHex = descMap.cluster ?: descMap.clusterId ?: zigbee.convertToHexString(descMap.clusterInt as Integer, 4) // rbn.common#L211
-                logWarn "parse: zigbee received <b>unknown cluster:0x${clusterHex} (${descMap.clusterInt})</b> message (${descMap})" // rbn.common#L212
-            } // rbn.common#L213
-            break // rbn.common#L214
-    } // rbn.common#L215
-} // rbn.common#L216
-
-@Field static final Map<Integer, String> ClustersMap = [ // rbn.common#L218
-    0x0000: 'Basic',             0x0001: 'Power',            0x0003: 'Identify',         0x0004: 'Groups',           0x0005: 'Scenes',       0x0006: 'OnOff',           0x0007:'onOffConfiguration',      0x0008: 'LevelControl', // rbn.common#L219
-    0x000C: 'AnalogInput',       0x0012: 'MultistateInput',  0x0020: 'PollControl',      0x0102: 'WindowCovering',   0x0201: 'Thermostat',  0x0204: 'ThermostatConfig', // rbn.common#L220
-    0x0400: 'Illuminance',       0x0402: 'Temperature',      0x0405: 'Humidity',         0x0406: 'Occupancy',        0x042A: 'Pm25',         0x0500: 'IAS',             0x0702: 'Metering', // rbn.common#L221
-    0x0B04: 'ElectricalMeasure', 0xE001: 'E0001',            0xE002: 'E002',             0xEC03: 'EC03',             0xFC03: 'FC03',            0xFC11: 'FC11',            0xFC7E: 'AirQualityIndex', // rbn.common#L222
-    0xFC80: 'FC80',              0xFC81: 'FC81',             0xFCC0: 'XiaomiFCC0',       0xED00: 'ED00',             0xFC31: 'InovelliPrivate' // rbn.common#L223
-] // rbn.common#L224
-
-boolean standardAndCustomParseCluster(Map descMap, final String description) { // rbn.common#L228
-    Integer clusterInt = descMap.clusterInt as Integer // rbn.common#L229
-    String  clusterName = ClustersMap[clusterInt] ?: UNKNOWN // rbn.common#L230
-
-    String  clusterHex = descMap.cluster ?: descMap.clusterId ?: zigbee.convertToHexString(clusterInt, 4) // rbn.common#L232
-    if (clusterName == null || clusterName == UNKNOWN) { // rbn.common#L233
-        logWarn "standardAndCustomParseCluster: zigbee received <b>unknown cluster:0x${clusterHex} (${clusterInt})</b> message (${descMap})" // rbn.common#L234
-        return false // rbn.common#L235
-    } // rbn.common#L236
-    String customParser = "customParse${clusterName}Cluster" // rbn.common#L237
-
-    if (this.respondsTo(customParser)) { // rbn.common#L239
-        this."${customParser}"(descMap) // rbn.common#L240
-        descMap.remove('additionalAttrs')?.each { final Map map -> this."${customParser}"(descMap + map) } // rbn.common#L241
-        return true // rbn.common#L242
-    } // rbn.common#L243
-    String standardParser = "standardParse${clusterName}Cluster" // rbn.common#L244
-
-    if (this.respondsTo(standardParser)) { // rbn.common#L246
-        this."${standardParser}"(descMap) // rbn.common#L247
-        descMap.remove('additionalAttrs')?.each { final Map map -> this."${standardParser}"(descMap + map) } // rbn.common#L248
-        return true // rbn.common#L249
-    } // rbn.common#L250
-    if (device?.getDataValue('model') != 'ZigUSB' && descMap.cluster != '0300') { // rbn.common#L251
-        logWarn "standardAndCustomParseCluster: <b>Missing</b> ${standardParser} or ${customParser} handler for <b>cluster:0x${clusterHex} (${clusterInt})</b> message (${descMap})" // rbn.common#L252
-    } // rbn.common#L253
-    return false // rbn.common#L254
-} // rbn.common#L255
-
-private static void updateRxStats(final Map state) { // rbn.common#L258
-    if (state.stats != null) { state.stats['rxCtr'] = (state.stats['rxCtr'] ?: 0) + 1 } else { state.stats = [:] } // rbn.common#L259
-} // rbn.common#L260
-
-public boolean isChattyDeviceReport(final Map descMap)  { // rbn.common#L262
-    if (_TRACE_ALL == true) { return false } // rbn.common#L263
-    if (this.respondsTo('isSpammyDPsToNotTrace')) { // rbn.common#L264
-        return isSpammyDPsToNotTrace(descMap) // rbn.common#L265
-    } // rbn.common#L266
-    return false // rbn.common#L267
-} // rbn.common#L268
-
-public boolean isSpammyDeviceReport(final Map descMap) { // rbn.common#L270
-    if (_TRACE_ALL == true) { return false } // rbn.common#L271
-    if (this.respondsTo('isSpammyDPsToIgnore')) { // rbn.common#L272
-        return isSpammyDPsToIgnore(descMap) // rbn.common#L273
-    } // rbn.common#L274
-    return false // rbn.common#L275
-} // rbn.common#L276
-
-@Field static final Map<Integer, String> ZdoClusterEnum = [ // rbn.common#L278
-    0x0002: 'Node Descriptor Request',  0x0005: 'Active Endpoints Request',   0x0006: 'Match Descriptor Request',  0x0022: 'Unbind Request',  0x0013: 'Device announce', 0x0034: 'Management Leave Request', // rbn.common#L279
-    0x8002: 'Node Descriptor Response', 0x8004: 'Simple Descriptor Response', 0x8005: 'Active Endpoints Response', 0x801D: 'Extended Simple Descriptor Response', 0x801E: 'Extended Active Endpoint Response', // rbn.common#L280
-    0x8021: 'Bind Response',            0x8022: 'Unbind Response',            0x8023: 'Bind Register Response',    0x8034: 'Management Leave Response' // rbn.common#L281
-] // rbn.common#L282
-
-private void parseZdoClusters(final Map descMap) { // rbn.common#L285
-    if (state.stats == null) { state.stats = [:] } // rbn.common#L286
-    final Integer clusterId = descMap.clusterInt as Integer // rbn.common#L287
-    final String clusterName = ZdoClusterEnum[clusterId] ?: "UNKNOWN_CLUSTER (0x${descMap.clusterId})" // rbn.common#L288
-    final String statusHex = ((List)descMap.data)[1] // rbn.common#L289
-    final Integer statusCode = hexStrToUnsignedInt(statusHex) // rbn.common#L290
-    final String statusName = ZigbeeStatusEnum[statusCode] ?: "0x${statusHex}" // rbn.common#L291
-    final String clusterInfo = "${device.displayName} Received ZDO ${clusterName} (0x${descMap.clusterId}) status ${statusName}" // rbn.common#L292
-    List<String> cmds = [] // rbn.common#L293
-    switch (clusterId) { // rbn.common#L294
-        case 0x0005 : // rbn.common#L295
-            state.stats['activeEpRqCtr'] = (state.stats['activeEpRqCtr'] ?: 0) + 1 // rbn.common#L296
-            if (settings?.logEnable) { log.debug "${clusterInfo}, data=${descMap.data} (Sequence Number:${descMap.data[0]}, data:${descMap.data})" } // rbn.common#L297
-
-            cmds += ["he raw ${device.deviceNetworkId} 0 0 0x8005 {00 00 00 00 01 01} {0x0000}"] // rbn.common#L299
-            sendZigbeeCommands(cmds) // rbn.common#L300
-            break // rbn.common#L301
-        case 0x0006 : // rbn.common#L302
-            state.stats['matchDescCtr'] = (state.stats['matchDescCtr'] ?: 0) + 1 // rbn.common#L303
-            if (settings?.logEnable) { log.debug "${clusterInfo}, data=${descMap.data} (Sequence Number:${descMap.data[0]}, Input cluster count:${descMap.data[5]} Input cluster: 0x${descMap.data[7] + descMap.data[6]})" } // rbn.common#L304
-            cmds += ["he raw ${device.deviceNetworkId} 0 0 0x8006 {00 00 00 00 00} {0x0000}"] // rbn.common#L305
-            sendZigbeeCommands(cmds) // rbn.common#L306
-            break // rbn.common#L307
-        case 0x0013 : // rbn.common#L308
-            state.stats['rejoinCtr'] = (state.stats['rejoinCtr'] ?: 0) + 1 // rbn.common#L309
-            if (settings?.logEnable) { log.debug "${clusterInfo}, rejoinCtr= ${state.stats['rejoinCtr']}, data=${descMap.data} (Sequence Number:${descMap.data[0]}, Device network ID: ${descMap.data[2] + descMap.data[1]}, Capability Information: ${descMap.data[11]})" } // rbn.common#L310
-            break // rbn.common#L311
-        case 0x8004 : // rbn.common#L312
-            if (settings?.logEnable) { log.debug "${clusterInfo}, data=${descMap.data} (Sequence Number:${descMap.data[0]}, status:${descMap.data[1]}, lenght:${hubitat.helper.HexUtils.hexStringToInt(descMap.data[4])}" } // rbn.common#L313
-            if (this.respondsTo('parseSimpleDescriptorResponse')) { parseSimpleDescriptorResponse(descMap) } // rbn.common#L314
-            break // rbn.common#L315
-        case 0x8005 : // rbn.common#L316
-            String endpointCount = descMap.data[4] // rbn.common#L317
-            String endpointList = descMap.data[5] // rbn.common#L318
-            if (settings?.logEnable) { log.debug "${clusterInfo}, (endpoint response) endpointCount = ${endpointCount}  endpointList = ${endpointList}" } // rbn.common#L319
-            break // rbn.common#L320
-        case 0x8021 : // rbn.common#L321
-            if (settings?.logEnable) { log.debug "${clusterInfo}, data=${descMap.data} (Sequence Number:${descMap.data[0]}, Status: ${descMap.data[1] == '00' ? 'Success' : '<b>Failure</b>'})" } // rbn.common#L322
-            break // rbn.common#L323
-        case 0x0002 : // rbn.common#L324
-        case 0x0036 : // rbn.common#L325
-        case 0x8022 : // rbn.common#L326
-        case 0x8033 : // rbn.common#L327
-        case 0x8034 : // rbn.common#L328
-            if (settings?.logEnable) { log.debug "${device.displayName} Unprocessed ZDO command: cluster=${descMap.clusterId} command=${descMap.command} attrId=${descMap.attrId} value=${descMap.value} data=${descMap.data}" } // rbn.common#L329
-            break // rbn.common#L330
-        default : // rbn.common#L331
-            if (settings?.logEnable) { log.warn "${device.displayName} Unprocessed ZDO command: cluster=${descMap.clusterId} command=${descMap.command} attrId=${descMap.attrId} value=${descMap.value} data=${descMap.data}" } // rbn.common#L332
-            break // rbn.common#L333
-    } // rbn.common#L334
-    if (this.respondsTo('customParseZdoClusters')) { customParseZdoClusters(descMap) } // rbn.common#L335
-} // rbn.common#L336
-
-private void parseGeneralCommandResponse(final Map descMap) { // rbn.common#L339
-    final int commandId = hexStrToUnsignedInt(descMap.command) // rbn.common#L340
-    switch (commandId) { // rbn.common#L341
-        case 0x01: parseReadAttributeResponse(descMap); break // rbn.common#L342
-        case 0x04: parseWriteAttributeResponse(descMap); break // rbn.common#L343
-        case 0x07: parseConfigureResponse(descMap); break // rbn.common#L344
-        case 0x09: parseReadReportingConfigResponse(descMap); break // rbn.common#L345
-        case 0x0B: parseDefaultCommandResponse(descMap); break // rbn.common#L346
-        default: // rbn.common#L347
-            final String commandName = ZigbeeGeneralCommandEnum[commandId] ?: "UNKNOWN_COMMAND (0x${descMap.command})" // rbn.common#L348
-            final String clusterName = clusterLookup(descMap.clusterInt) // rbn.common#L349
-            final String status = descMap.data in List ? ((List)descMap.data).last() : descMap.data // rbn.common#L350
-            final int statusCode = hexStrToUnsignedInt(status) // rbn.common#L351
-            final String statusName = ZigbeeStatusEnum[statusCode] ?: "0x${status}" // rbn.common#L352
-            if (statusCode > 0x00) { // rbn.common#L353
-                log.warn "zigbee ${commandName} ${clusterName} error: ${statusName}" // rbn.common#L354
-            } else if (settings.logEnable) { // rbn.common#L355
-                log.trace "zigbee ${commandName} ${clusterName}: ${descMap.data}" // rbn.common#L356
-            } // rbn.common#L357
-            break // rbn.common#L358
-    } // rbn.common#L359
-} // rbn.common#L360
-
-private void parseReadAttributeResponse(final Map descMap) { // rbn.common#L363
-    final List<String> data = descMap.data as List<String> // rbn.common#L364
-    final String attribute = data[1] + data[0] // rbn.common#L365
-    final int statusCode = hexStrToUnsignedInt(data[2]) // rbn.common#L366
-    final String status = ZigbeeStatusEnum[statusCode] ?: "0x${data}" // rbn.common#L367
-    if (statusCode > 0x00) { // rbn.common#L368
-        logWarn "zigbee read ${clusterLookup(descMap.clusterInt)} attribute 0x${attribute} error: ${status}" // rbn.common#L369
-    } // rbn.common#L370
-    else { // rbn.common#L371
-        logDebug "zigbee read ${clusterLookup(descMap.clusterInt)} attribute 0x${attribute} response: ${status} ${data}" // rbn.common#L372
-    } // rbn.common#L373
-} // rbn.common#L374
-
-private void parseWriteAttributeResponse(final Map descMap) { // rbn.common#L377
-    final String data = descMap.data in List ? ((List)descMap.data).first() : descMap.data // rbn.common#L378
-    final int statusCode = hexStrToUnsignedInt(data) // rbn.common#L379
-    final String statusName = ZigbeeStatusEnum[statusCode] ?: "0x${data}" // rbn.common#L380
-    if (statusCode > 0x00) { // rbn.common#L381
-        logWarn "zigbee response write ${clusterLookup(descMap.clusterInt)} attribute error: ${statusName}" // rbn.common#L382
-    } // rbn.common#L383
-    else { // rbn.common#L384
-        logDebug "zigbee response write ${clusterLookup(descMap.clusterInt)} attribute response: ${statusName}" // rbn.common#L385
-    } // rbn.common#L386
-} // rbn.common#L387
-
-private void parseConfigureResponse(final Map descMap) { // rbn.common#L390
-
-    final String status = ((List)descMap.data).first() // rbn.common#L392
-    final int statusCode = hexStrToUnsignedInt(status) // rbn.common#L393
-    if (statusCode == 0x00 && settings.enableReporting != false) { // rbn.common#L394
-        state.reportingEnabled = true // rbn.common#L395
-    } // rbn.common#L396
-    final String statusName = ZigbeeStatusEnum[statusCode] ?: "0x${status}" // rbn.common#L397
-    if (statusCode > 0x00) { // rbn.common#L398
-        log.warn "zigbee configure reporting error: ${statusName} ${descMap.data}" // rbn.common#L399
-    } else { // rbn.common#L400
-        logDebug "zigbee configure reporting response: ${statusName} ${descMap.data}" // rbn.common#L401
-    } // rbn.common#L402
-} // rbn.common#L403
-
-private void parseReadReportingConfigResponse(final Map descMap) { // rbn.common#L406
-    int status = zigbee.convertHexToInt(descMap.data[0]) // rbn.common#L407
-
-    if (status == 0) { // rbn.common#L409
-
-        int min = zigbee.convertHexToInt(descMap.data[6]) * 256 + zigbee.convertHexToInt(descMap.data[5]) // rbn.common#L411
-        int max = zigbee.convertHexToInt(descMap.data[8] + descMap.data[7]) // rbn.common#L412
-        int delta = 0 // rbn.common#L413
-        if (descMap.data.size() >= 11) { // rbn.common#L414
-            delta = zigbee.convertHexToInt(descMap.data[10] + descMap.data[9]) // rbn.common#L415
-        } // rbn.common#L416
-        else if (descMap.data.size() == 10) { // rbn.common#L417
-            delta = zigbee.convertHexToInt(descMap.data[9]) // rbn.common#L418
-        } // rbn.common#L419
-        else { // rbn.common#L420
-            logTrace "descMap.data.size = ${descMap.data.size()}" // rbn.common#L421
-        } // rbn.common#L422
-        logDebug "Received Read Reporting Configuration Response (0x09) for cluster:${descMap.clusterId} attribute:${descMap.data[3] + descMap.data[2]}, data=${descMap.data} (Status: ${descMap.data[0] == '00' ? 'Success' : '<b>Failure</b>'}) min=${min} max=${max} delta=${delta}" // rbn.common#L423
-    } // rbn.common#L424
-    else { // rbn.common#L425
-        logWarn "<b>Not Found (0x8b)</b> Read Reporting Configuration Response for cluster:${descMap.clusterId} attribute:${descMap.data[3] + descMap.data[2]}, data=${descMap.data} (Status: ${descMap.data[0] == '00' ? 'Success' : '<b>Failure</b>'})" // rbn.common#L426
-    } // rbn.common#L427
-} // rbn.common#L428
-
-private Boolean executeCustomHandler(String handlerName, Object handlerArgs) { // rbn.common#L430
-    if (!this.respondsTo(handlerName)) { // rbn.common#L431
-        logTrace "executeCustomHandler: function <b>${handlerName}</b> not found" // rbn.common#L432
-        return false // rbn.common#L433
-    } // rbn.common#L434
-
-    Boolean result = false // rbn.common#L436
-    try { // rbn.common#L437
-        result = "$handlerName"(handlerArgs) // rbn.common#L438
-    } // rbn.common#L439
-    catch (e) { // rbn.common#L440
-        logWarn "executeCustomHandler: Exception '${e}'caught while processing <b>$handlerName</b>(<b>$handlerArgs</b>) (val=${fncmd}))" // rbn.common#L441
-        return false // rbn.common#L442
-    } // rbn.common#L443
-
-    return result // rbn.common#L445
-} // rbn.common#L446
-
-private void parseDefaultCommandResponse(final Map descMap) { // rbn.common#L449
-    final List<String> data = descMap.data as List<String> // rbn.common#L450
-    final String commandId = data[0] // rbn.common#L451
-    final int statusCode = hexStrToUnsignedInt(data[1]) // rbn.common#L452
-    final String status = ZigbeeStatusEnum[statusCode] ?: "0x${data[1]}" // rbn.common#L453
-    if (statusCode > 0x00) { // rbn.common#L454
-        logWarn "zigbee ${clusterLookup(descMap.clusterInt)} command 0x${commandId} error: ${status}" // rbn.common#L455
-    } else { // rbn.common#L456
-        logDebug "zigbee ${clusterLookup(descMap.clusterInt)} command 0x${commandId} response: ${status}" // rbn.common#L457
-
-        if (this.respondsTo('customParseDefaultCommandResponse')) { // rbn.common#L459
-            customParseDefaultCommandResponse(descMap) // rbn.common#L460
-        } // rbn.common#L461
-    } // rbn.common#L462
-} // rbn.common#L463
-
-@Field static final int ATTRIBUTE_READING_INFO_SET = 0x0000 // rbn.common#L466
-@Field static final int FIRMWARE_VERSION_ID = 0x4000 // rbn.common#L467
-@Field static final int PING_ATTR_ID = 0x01 // rbn.common#L468
-
-@Field static final Map<Integer, String> ZigbeeStatusEnum = [ // rbn.common#L470
-    0x00: 'Success', 0x01: 'Failure', 0x02: 'Not Authorized', 0x80: 'Malformed Command', 0x81: 'Unsupported COMMAND', 0x85: 'Invalid Field', 0x86: 'Unsupported Attribute', 0x87: 'Invalid Value', 0x88: 'Read Only', // rbn.common#L471
-    0x89: 'Insufficient Space', 0x8A: 'Duplicate Exists', 0x8B: 'Not Found', 0x8C: 'Unreportable Attribute', 0x8D: 'Invalid Data Type', 0x8E: 'Invalid Selector', 0x94: 'Time out', 0x9A: 'Notification Pending', 0xC3: 'Unsupported Cluster' // rbn.common#L472
-] // rbn.common#L473
-
-@Field static final Map<Integer, String> ZigbeeGeneralCommandEnum = [ // rbn.common#L475
-    0x00: 'Read Attributes', 0x01: 'Read Attributes Response', 0x02: 'Write Attributes', 0x03: 'Write Attributes Undivided', 0x04: 'Write Attributes Response', 0x05: 'Write Attributes No Response', 0x06: 'Configure Reporting', // rbn.common#L476
-    0x07: 'Configure Reporting Response', 0x08: 'Read Reporting Configuration', 0x09: 'Read Reporting Configuration Response', 0x0A: 'Report Attributes', 0x0B: 'Default Response', 0x0C: 'Discover Attributes', 0x0D: 'Discover Attributes Response', // rbn.common#L477
-    0x0E: 'Read Attributes Structured', 0x0F: 'Write Attributes Structured', 0x10: 'Write Attributes Structured Response', 0x11: 'Discover Commands Received', 0x12: 'Discover Commands Received Response', 0x13: 'Discover Commands Generated', // rbn.common#L478
-    0x14: 'Discover Commands Generated Response', 0x15: 'Discover Attributes Extended', 0x16: 'Discover Attributes Extended Response' // rbn.common#L479
-] // rbn.common#L480
-
-@Field static final int ROLLING_AVERAGE_N = 10 // rbn.common#L482
-private BigDecimal approxRollingAverage(BigDecimal avgPar, BigDecimal newSample) { // rbn.common#L483
-    BigDecimal avg = avgPar // rbn.common#L484
-    if (avg == null || avg == 0) { avg = newSample } // rbn.common#L485
-    avg -= avg / ROLLING_AVERAGE_N // rbn.common#L486
-    avg += newSample / ROLLING_AVERAGE_N // rbn.common#L487
-    return avg // rbn.common#L488
-} // rbn.common#L489
-
-private void handlePingResponse() { // rbn.common#L491
-    Long now = new Date().getTime() // rbn.common#L492
-    if (state.lastRx == null) { state.lastRx = [:] } // rbn.common#L493
-    state.lastRx['checkInTime'] = now // rbn.common#L494
-
-    int timeRunning = now.toInteger() - (state.lastTx['pingTime'] ?: '0').toInteger() // rbn.common#L496
-    if (timeRunning > 0 && timeRunning < MAX_PING_MILISECONDS) { // rbn.common#L497
-        state.stats['pingsOK'] = (state.stats['pingsOK'] ?: 0) + 1 // rbn.common#L498
-        if (timeRunning < safeToInt((state.stats['pingsMin'] ?: '9999'))) { state.stats['pingsMin'] = timeRunning } // rbn.common#L499
-        if (timeRunning > safeToInt((state.stats['pingsMax'] ?: '0')))   { state.stats['pingsMax'] = timeRunning } // rbn.common#L500
-        state.stats['pingsAvg'] = approxRollingAverage(safeToDouble(state.stats['pingsAvg']), safeToDouble(timeRunning)) as int // rbn.common#L501
-        sendRttEvent() // rbn.common#L502
-    } // rbn.common#L503
-    else { // rbn.common#L504
-        logWarn "unexpected ping timeRunning=${timeRunning} " // rbn.common#L505
-    } // rbn.common#L506
-    state.states['isPing'] = false // rbn.common#L507
-} // rbn.common#L508
-
-@Field static final Map powerSourceOpts =  [ defaultValue: 0, options: [0: 'unknown', 1: 'mains', 2: 'mains', 3: 'battery', 4: 'dc', 5: 'emergency mains', 6: 'emergency mains']] // rbn.common#L515
-
-private void standardParseBasicCluster(final Map descMap) { // rbn.common#L518
-    Long now = new Date().getTime() // rbn.common#L519
-    if (state.lastRx == null) { state.lastRx = [:] } // rbn.common#L520
-    state.lastRx['checkInTime'] = now // rbn.common#L521
-    boolean isPing = state.states?.isPing ?: false // rbn.common#L522
-    switch (descMap.attrInt as Integer) { // rbn.common#L523
-        case 0x0000: // rbn.common#L524
-            logDebug "Basic cluster: ZCLVersion = ${descMap?.value}" // rbn.common#L525
-            break // rbn.common#L526
-        case PING_ATTR_ID: // rbn.common#L527
-            if (isPing) { // rbn.common#L528
-                handlePingResponse() // rbn.common#L529
-            } // rbn.common#L530
-            else { // rbn.common#L531
-                logTrace "Tuya check-in message (attribute ${descMap.attrId} reported: ${descMap.value})" // rbn.common#L532
-            } // rbn.common#L533
-            break // rbn.common#L534
-        case 0x0004: // rbn.common#L535
-            logDebug "received device manufacturer ${descMap?.value}" // rbn.common#L536
-
-            String manufacturer = device.getDataValue('manufacturer') // rbn.common#L538
-            if ((manufacturer == null || manufacturer == 'unknown') && (descMap?.value != null)) { // rbn.common#L539
-                logWarn "updating device manufacturer from ${manufacturer} to ${descMap?.value}" // rbn.common#L540
-                device.updateDataValue('manufacturer', descMap?.value) // rbn.common#L541
-            } // rbn.common#L542
-            break // rbn.common#L543
-        case 0x0005: // rbn.common#L544
-            if (isPing) { // rbn.common#L545
-                handlePingResponse() // rbn.common#L546
-            } // rbn.common#L547
-            else { // rbn.common#L548
-                logDebug "received device model ${descMap?.value}" // rbn.common#L549
-
-                String model = device.getDataValue('model') // rbn.common#L551
-                if ((model == null || model == 'unknown') && (descMap?.value != null)) { // rbn.common#L552
-                    logWarn "updating device model from ${model} to ${descMap?.value}" // rbn.common#L553
-                    device.updateDataValue('model', descMap?.value) // rbn.common#L554
-                } // rbn.common#L555
-            } // rbn.common#L556
-            break // rbn.common#L557
-        case 0x0007: // rbn.common#L558
-            String powerSourceReported = powerSourceOpts.options[descMap?.value as int] // rbn.common#L559
-            logDebug "received Power source <b>${powerSourceReported}</b> (${descMap?.value})" // rbn.common#L560
-            String currentPowerSource = device.getDataValue('powerSource') // rbn.common#L561
-            if (currentPowerSource == null || currentPowerSource == 'unknown') { // rbn.common#L562
-                logInfo "updating device powerSource from ${currentPowerSource} to ${powerSourceReported}" // rbn.common#L563
-                sendEvent(name: 'powerSource', value: powerSourceReported, type: 'physical') // rbn.common#L564
-            } // rbn.common#L565
-            break // rbn.common#L566
-        case 0xFFDF: // rbn.common#L567
-            logDebug "Tuya check-in (Cluster Revision=${descMap?.value})" // rbn.common#L568
-            break // rbn.common#L569
-        case 0xFFE2: // rbn.common#L570
-            logDebug "Tuya check-in (AppVersion=${descMap?.value})" // rbn.common#L571
-            break // rbn.common#L572
-        case [0xFFE0, 0xFFE1, 0xFFE3, 0xFFE4] : // rbn.common#L573
-            logTrace "Tuya attribute ${descMap?.attrId} value=${descMap?.value}" // rbn.common#L574
-            break // rbn.common#L575
-        case 0xFFFE: // rbn.common#L576
-            logTrace "Tuya attributeReportingStatus (attribute FFFE) value=${descMap?.value}" // rbn.common#L577
-            break // rbn.common#L578
-        case FIRMWARE_VERSION_ID: // rbn.common#L579
-            final String version = descMap.value ?: 'unknown' // rbn.common#L580
-            logInfo "device firmware version is ${version}" // rbn.common#L581
-            updateDataValue('softwareBuild', version) // rbn.common#L582
-            break // rbn.common#L583
-        default: // rbn.common#L584
-            logDebug "zigbee received unknown Basic cluster attribute 0x${descMap.attrId} (value ${descMap.value})" // rbn.common#L585
-            break // rbn.common#L586
-    } // rbn.common#L587
-} // rbn.common#L588
-
-private void standardParsePollControlCluster(final Map descMap) { // rbn.common#L590
-    switch (descMap.attrInt as Integer) { // rbn.common#L591
-        case 0x0000: logDebug "PollControl cluster: CheckInInterval = ${descMap?.value}" ; break // rbn.common#L592
-        case 0x0001: logDebug "PollControl cluster: LongPollInterval = ${descMap?.value}" ; break // rbn.common#L593
-        case 0x0002: logDebug "PollControl cluster: ShortPollInterval = ${descMap?.value}" ; break // rbn.common#L594
-        case 0x0003: logDebug "PollControl cluster: FastPollTimeout = ${descMap?.value}" ; break // rbn.common#L595
-        case 0x0004: logDebug "PollControl cluster: CheckInIntervalMin = ${descMap?.value}" ; break // rbn.common#L596
-        case 0x0005: logDebug "PollControl cluster: LongPollIntervalMin = ${descMap?.value}" ; break // rbn.common#L597
-        case 0x0006: logDebug "PollControl cluster: FastPollTimeoutMax = ${descMap?.value}" ; break // rbn.common#L598
-        default: logDebug "zigbee received unknown PollControl cluster attribute 0x${descMap.attrId} (value ${descMap.value})" ; break // rbn.common#L599
-    } // rbn.common#L600
-} // rbn.common#L601
-
-public void clearIsDigital()        { state.states['isDigital'] = false } // rbn.common#L603
-void switchDebouncingClear() { state.states['debounce']  = false } // rbn.common#L604
-void isRefreshRequestClear() { state.states['isRefresh'] = false } // rbn.common#L605
-
-Map myParseDescriptionAsMap(String description) { // rbn.common#L607
-    Map descMap = [:] // rbn.common#L608
-    try { // rbn.common#L609
-        descMap = zigbee.parseDescriptionAsMap(description) // rbn.common#L610
-    } // rbn.common#L611
-    catch (e1) { // rbn.common#L612
-        logWarn "exception ${e1} caught while parseDescriptionAsMap <b>myParseDescriptionAsMap</b> description:  ${description}" // rbn.common#L613
-
-        descMap = [:] // rbn.common#L615
-        try { // rbn.common#L616
-            descMap += description.replaceAll('\\[|\\]', '').split(',').collectEntries { entry -> // rbn.common#L617
-                List<String> pair = entry.split(':') // rbn.common#L618
-                [(pair.first().trim()): pair.last().trim()] // rbn.common#L619
-            } // rbn.common#L620
-        } // rbn.common#L621
-        catch (e2) { // rbn.common#L622
-            logWarn "exception ${e2} caught while parsing using an alternative method <b>myParseDescriptionAsMap</b> description:  ${description}" // rbn.common#L623
-            return [:] // rbn.common#L624
-        } // rbn.common#L625
-        logDebug "alternative method parsing success: descMap=${descMap}" // rbn.common#L626
-    } // rbn.common#L627
-    return descMap // rbn.common#L628
-} // rbn.common#L629
-
-public String intTo16bitUnsignedHex(int value) { // rbn.common#L631
-    String hexStr = zigbee.convertToHexString(value.toInteger(), 4) // rbn.common#L632
-    return new String(hexStr.substring(2, 4) + hexStr.substring(0, 2)) // rbn.common#L633
-} // rbn.common#L634
-
-public String intTo8bitUnsignedHex(int value) { // rbn.common#L636
-    return zigbee.convertToHexString(value.toInteger(), 2) // rbn.common#L637
-} // rbn.common#L638
-
-public void aqaraBlackMagic() { // rbn.common#L640
-    List<String> cmds = [] // rbn.common#L641
-    if (this.respondsTo('customAqaraBlackMagic')) { // rbn.common#L642
-        cmds = customAqaraBlackMagic() // rbn.common#L643
-    } // rbn.common#L644
-    if (cmds != null && !cmds.isEmpty()) { // rbn.common#L645
-        logDebug 'sending aqaraBlackMagic()' // rbn.common#L646
-        sendZigbeeCommands(cmds) // rbn.common#L647
-        return // rbn.common#L648
-    } // rbn.common#L649
-    logDebug 'aqaraBlackMagic() was SKIPPED' // rbn.common#L650
-} // rbn.common#L651
-
-public List<String> initializeDevice() { // rbn.common#L654
-    List<String> cmds = [] // rbn.common#L655
-    logInfo 'initializeDevice...' // rbn.common#L656
-    if (this.respondsTo('customInitializeDevice')) { // rbn.common#L657
-        List<String> customCmds = customInitializeDevice() // rbn.common#L658
-        if (customCmds != null && !customCmds.isEmpty()) { cmds +=  customCmds } // rbn.common#L659
-    } // rbn.common#L660
-    else { logDebug 'no customInitializeDevice method defined' } // rbn.common#L661
-    logDebug "initializeDevice(): cmds=${cmds}" // rbn.common#L662
-    return cmds // rbn.common#L663
-} // rbn.common#L664
-
-public List<String> configureDevice() { // rbn.common#L667
-    List<String> cmds = [] // rbn.common#L668
-    logInfo 'configureDevice...' // rbn.common#L669
-    if (this.respondsTo('customConfigureDevice')) { // rbn.common#L670
-        List<String> customCmds = customConfigureDevice() // rbn.common#L671
-        if (customCmds != null && !customCmds.isEmpty()) { cmds +=  customCmds } // rbn.common#L672
-    } // rbn.common#L673
-    else { logDebug 'no customConfigureDevice method defined' } // rbn.common#L674
-
-    logDebug "configureDevice(): cmds=${cmds}" // rbn.common#L676
-    return cmds // rbn.common#L677
-} // rbn.common#L678
-
-List<String> customHandlers(final List customHandlersList) { // rbn.common#L686
-    List<String> cmds = [] // rbn.common#L687
-    if (customHandlersList != null && !customHandlersList.isEmpty()) { // rbn.common#L688
-        customHandlersList.each { handler -> // rbn.common#L689
-            if (this.respondsTo(handler)) { // rbn.common#L690
-                List<String> customCmds = this."${handler}"() // rbn.common#L691
-                if (customCmds != null && !customCmds.isEmpty()) { cmds +=  customCmds } // rbn.common#L692
-            } // rbn.common#L693
-        } // rbn.common#L694
-    } // rbn.common#L695
-    return cmds // rbn.common#L696
-} // rbn.common#L697
-
-public void refresh() { // rbn.common#L699
-    logDebug "refresh()... DEVICE_TYPE is ${DEVICE_TYPE} model=${device.getDataValue('model')} manufacturer=${device.getDataValue('manufacturer')}" // rbn.common#L700
-    checkDriverVersion(state) // rbn.common#L701
-    List<String> cmds = [], customCmds = [] // rbn.common#L702
-    if (this.respondsTo('customRefresh')) { // rbn.common#L703
-        customCmds = customRefresh() // rbn.common#L704
-        if (customCmds != null && !customCmds.isEmpty()) { cmds +=  customCmds } else { logDebug 'no customRefresh method defined' } // rbn.common#L705
-    } // rbn.common#L706
-    else { // rbn.common#L707
-        customCmds = customHandlers(['onOffRefresh', 'groupsRefresh', 'batteryRefresh', 'levelRefresh', 'temperatureRefresh', 'humidityRefresh', 'illuminanceRefresh']) // rbn.common#L708
-        if (customCmds != null && !customCmds.isEmpty()) { cmds +=  customCmds } else { logDebug 'no libraries refresh() defined' } // rbn.common#L709
-    } // rbn.common#L710
-    if (cmds != null && !cmds.isEmpty()) { // rbn.common#L711
-        logDebug "refresh() cmds=${cmds}" // rbn.common#L712
-        setRefreshRequest() // rbn.common#L713
-        sendZigbeeCommands(cmds) // rbn.common#L714
-    } // rbn.common#L715
-    else { // rbn.common#L716
-        logDebug "no refresh() commands defined for device type ${DEVICE_TYPE}" // rbn.common#L717
+String commonLibVersion() { '4.1.1' } // rbn.common#L58
+String commonLibStamp() { '2026/08/23 4:28 PM' } // rbn.common#L59
+
+import groovy.transform.Field // rbn.common#L61
+import hubitat.device.HubMultiAction // rbn.common#L62
+import hubitat.device.Protocol // rbn.common#L63
+import hubitat.helper.HexUtils // rbn.common#L64
+import hubitat.zigbee.zcl.DataType // rbn.common#L65
+import java.util.concurrent.ConcurrentHashMap // rbn.common#L66
+import groovy.json.JsonOutput // rbn.common#L67
+import groovy.transform.CompileStatic // rbn.common#L68
+import java.math.BigDecimal // rbn.common#L69
+
+metadata { // rbn.common#L71
+        if (_DEBUG) { // rbn.common#L72
+            command 'test', [[name: 'test', type: 'STRING', description: 'test', defaultValue : '']] // rbn.common#L73
+            command 'testParse', [[name: 'testParse', type: 'STRING', description: 'testParse', defaultValue : '']] // rbn.common#L74
+        } // rbn.common#L75
+
+        capability 'Configuration' // rbn.common#L78
+        capability 'Refresh' // rbn.common#L79
+        capability 'HealthCheck' // rbn.common#L80
+        capability 'PowerSource' // rbn.common#L81
+
+        attribute 'healthStatus', 'enum', ['unknown', 'offline', 'online'] // rbn.common#L84
+        attribute 'rtt', 'number' // rbn.common#L85
+        attribute '_status_', 'string' // rbn.common#L86
+
+        command 'configure', [[name:"✋ This button can not configure battery-powered 'sleepy' devices. Pair the device again to your hub, without deleting it!"]] // rbn.common#L91
+        command 'deviceUtilities', [[name:'⚙️ Advanced administrative and diagnostic commands • Use only when troubleshooting or reconfiguring the device', type: 'ENUM', constraints: ConfigureOpts.keySet() as List<String>]] // rbn.common#L92
+
+        command 'loadAllDefaults', [[name:'⚠️ Erases all preferences, states, scheduled jobs and child devices, then reloads the driver defaults • Use after switching drivers, or when the device was not recognised by an older version']] // rbn.common#L94
+        command 'ping', [[name:'📶 Test device connectivity and measure response time • Updates the RTT attribute with round-trip time in milliseconds']] // rbn.common#L95
+        command 'refresh', [[name:"🔄 Query the device for current state and update the attributes. • ⚠️ Battery-powered 'sleepy' devices may not respond!"]] // rbn.common#L96
+
+        fingerprint profileId:'0104', endpointId:'F2', inClusters:'', outClusters:'', model:'unknown', manufacturer:'unknown', deviceJoinName: 'Zigbee device affected by Hubitat F2 bug' // rbn.common#L99
+
+    preferences { // rbn.common#L101
+
+        if (device) { // rbn.common#L106
+            input name: 'advancedOptions', type: 'bool', title: '<b>Advanced Options</b>', description: 'The advanced options should be already automatically set in an optimal way for your device...Click on the "Save and Close" button when toggling this option!', defaultValue: false // rbn.common#L107
+            if (advancedOptions == true) { // rbn.common#L108
+                input name: 'healthCheckMethod', type: 'enum', title: '<b>Healthcheck Method</b>', options: HealthcheckMethodOpts.options, defaultValue: HealthcheckMethodOpts.defaultValue, required: true, description: 'Method to check device online/offline status.' // rbn.common#L109
+                input name: 'healthCheckInterval', type: 'enum', title: '<b>Healthcheck Interval</b>', options: HealthcheckIntervalOpts.options, defaultValue: HealthcheckIntervalOpts.defaultValue, required: true, description: 'How often the hub will check the device health.<br>3 consecutive failures will result in status "offline"' // rbn.common#L110
+                input name: 'ignoreDuplicatedZigbeeMessages', type: 'bool', title: '<b>Ignore Duplicated Zigbee Messages</b>', defaultValue: false, description: 'Ignore identical Zigbee attribute reports received within short time periods to reduce log spam and redundant processing' // rbn.common#L111
+                input name: 'traceEnable', type: 'bool', title: '<b>Enable trace logging</b>', defaultValue: false, description: 'Turns on detailed extra trace logging for 30 minutes.' // rbn.common#L112
+            } // rbn.common#L113
+        } // rbn.common#L114
+    } // rbn.common#L115
+} // rbn.common#L116
+
+@Field static final Integer IGNORE_DUPLICATED_ZIGBEE_MESSAGES_TIMER = 1000 // rbn.common#L118
+@Field static final Integer DIGITAL_TIMER = 5000 // rbn.common#L119
+@Field static final Integer REFRESH_TIMER = 6000 // rbn.common#L120
+@Field static final Integer DEBOUNCING_TIMER = 300 // rbn.common#L121
+@Field static final Integer COMMAND_TIMEOUT = 10 // rbn.common#L122
+@Field static final Integer MAX_PING_MILISECONDS = 10000 // rbn.common#L123
+@Field static final String  UNKNOWN = 'UNKNOWN' // rbn.common#L124
+@Field static final Integer DEFAULT_MIN_REPORTING_TIME = 10 // rbn.common#L125
+@Field static final Integer DEFAULT_MAX_REPORTING_TIME = 3600 // rbn.common#L126
+@Field static final Integer PRESENCE_COUNT_THRESHOLD = 3 // rbn.common#L127
+@Field static final int DELAY_MS = 200 // rbn.common#L128
+@Field static final Integer INFO_AUTO_CLEAR_PERIOD = 60 // rbn.common#L129
+
+@Field static final Map HealthcheckMethodOpts = [ // rbn.common#L131
+    defaultValue: 1, options: [0: 'Disabled', 1: 'Activity check', 2: 'Periodic polling'] // rbn.common#L132
+] // rbn.common#L133
+@Field static final Map HealthcheckIntervalOpts = [ // rbn.common#L134
+    defaultValue: 240, options: [2: 'Every 2 Mins', 10: 'Every 10 Mins', 30: 'Every 30 Mins', 60: 'Every 1 Hour', 240: 'Every 4 Hours', 720: 'Every 12 Hours'] // rbn.common#L135
+] // rbn.common#L136
+
+@Field static final Map ConfigureOpts = [ // rbn.common#L138
+    '*** LOAD ALL DEFAULTS ***'  : [key:0, function: 'loadAllDefaults'], // rbn.common#L139
+    'Configure the device'       : [key:2, function: 'configureNow'], // rbn.common#L140
+    'Reset Statistics'           : [key:9, function: 'resetStatistics'], // rbn.common#L141
+    'Delete All Preferences'     : [key:4, function: 'deleteAllSettings'], // rbn.common#L142
+    'Delete All Current States'  : [key:5, function: 'deleteAllCurrentStates'], // rbn.common#L143
+    'Delete All Scheduled Jobs'  : [key:6, function: 'deleteAllScheduledJobs'], // rbn.common#L144
+    'Delete All State Variables' : [key:7, function: 'deleteAllStates'], // rbn.common#L145
+    'Delete All Child Devices'   : [key:8, function: 'deleteAllChildDevices'] // rbn.common#L146
+] // rbn.common#L147
+
+public boolean isVirtual() { device.controllerType == null || device.controllerType == '' } // rbn.common#L149
+
+public void parse(final String description) { // rbn.common#L155
+    Map stateCopy = state // rbn.common#L156
+    checkDriverVersion(stateCopy) // rbn.common#L157
+    if (state.stats != null) { state.stats?.rxCtr= (state.stats?.rxCtr ?: 0) + 1 } else { state.stats = [:] } // rbn.common#L158
+    if (state.lastRx != null) { state.lastRx?.timeStamp = unix2formattedDate(now()) } else { state.lastRx = [:] } // rbn.common#L159
+    unscheduleCommandTimeoutCheck(state) // rbn.common#L160
+    setHealthStatusOnline(state) // rbn.common#L161
+
+    if (description?.startsWith('zone status')  || description?.startsWith('zone report')) { // rbn.common#L163
+        logDebug "parse: zone status: $description" // rbn.common#L164
+        if (this.respondsTo('customParseIasMessage')) { customParseIasMessage(description) } // rbn.common#L165
+        else if (this.respondsTo('standardParseIasMessage')) { standardParseIasMessage(description) } // rbn.common#L166
+        else if (this.respondsTo('parseIasMessage')) { parseIasMessage(description) } // rbn.common#L167
+        else { logDebug "ignored IAS zone status (no IAS parser) description: $description" } // rbn.common#L168
+        return // rbn.common#L169
+    } // rbn.common#L170
+    else if (description?.startsWith('enroll request')) { // rbn.common#L171
+        logDebug "parse: enroll request: $description" // rbn.common#L172
+
+        if (settings?.logEnable) { logInfo 'Sending IAS enroll response...' } // rbn.common#L174
+        List<String> cmds = zigbee.enrollResponse() + zigbee.readAttribute(0x0500, 0x0000) // rbn.common#L175
+        logDebug "enroll response: ${cmds}" // rbn.common#L176
+        sendZigbeeCommands(cmds) // rbn.common#L177
+        return // rbn.common#L178
+    } // rbn.common#L179
+
+    final Map descMap = myParseDescriptionAsMap(description) // rbn.common#L181
+
+    if (!isChattyDeviceReport(descMap)) { logDebug "parse: descMap = ${descMap} description=${description }" } // rbn.common#L183
+    if (isSpammyDeviceReport(descMap)) { return } // rbn.common#L184
+
+    if (descMap.profileId == '0000') { // rbn.common#L186
+        parseZdoClusters(descMap) // rbn.common#L187
+        return // rbn.common#L188
+    } // rbn.common#L189
+    if (descMap.isClusterSpecific == false) { // rbn.common#L190
+        parseGeneralCommandResponse(descMap) // rbn.common#L191
+        return // rbn.common#L192
+    } // rbn.common#L193
+
+    if (standardAndCustomParseCluster(descMap, description)) { return } // rbn.common#L195
+
+    switch (descMap.clusterInt as Integer) { // rbn.common#L197
+        case 0x000C : // rbn.common#L198
+            if (this.respondsTo('customParseAnalogInputClusterDescription')) { // rbn.common#L199
+                customParseAnalogInputClusterDescription(descMap, description) // rbn.common#L200
+                descMap.remove('additionalAttrs')?.each { final Map map -> customParseAnalogInputClusterDescription(descMap + map, description) } // rbn.common#L201
+            } // rbn.common#L202
+            break // rbn.common#L203
+        case 0x0300 : // rbn.common#L204
+            if (this.respondsTo('standardParseColorControlCluster')) { // rbn.common#L205
+                standardParseColorControlCluster(descMap, description) // rbn.common#L206
+                descMap.remove('additionalAttrs')?.each { final Map map -> standardParseColorControlCluster(descMap + map, description) } // rbn.common#L207
+            } // rbn.common#L208
+            break // rbn.common#L209
+        default: // rbn.common#L210
+            if (settings.logEnable) { // rbn.common#L211
+
+                String clusterHex = descMap.cluster ?: descMap.clusterId ?: zigbee.convertToHexString(descMap.clusterInt as Integer, 4) // rbn.common#L213
+                logWarn "parse: zigbee received <b>unknown cluster:0x${clusterHex} (${descMap.clusterInt})</b> message (${descMap})" // rbn.common#L214
+            } // rbn.common#L215
+            break // rbn.common#L216
+    } // rbn.common#L217
+} // rbn.common#L218
+
+@Field static final Map<Integer, String> ClustersMap = [ // rbn.common#L220
+    0x0000: 'Basic',             0x0001: 'Power',            0x0003: 'Identify',         0x0004: 'Groups',           0x0005: 'Scenes',       0x0006: 'OnOff',           0x0007:'onOffConfiguration',      0x0008: 'LevelControl', // rbn.common#L221
+    0x000C: 'AnalogInput',       0x0012: 'MultistateInput',  0x0020: 'PollControl',      0x0102: 'WindowCovering',   0x0201: 'Thermostat',  0x0204: 'ThermostatConfig', // rbn.common#L222
+    0x0400: 'Illuminance',       0x0402: 'Temperature',      0x0403: 'Pressure',         0x0405: 'Humidity',        0x0406: 'Occupancy',        0x042A: 'Pm25',         0x0500: 'IAS',             0x0702: 'Metering', // rbn.common#L223
+    0x0B04: 'ElectricalMeasure', 0xE001: 'E0001',            0xE002: 'E002',             0xEC03: 'EC03',             0xFC03: 'FC03',            0xFC11: 'FC11',            0xFC7E: 'AirQualityIndex', // rbn.common#L224
+    0xFC80: 'FC80',              0xFC81: 'FC81',             0xFCC0: 'XiaomiFCC0',       0xED00: 'ED00',             0xFC31: 'InovelliPrivate' // rbn.common#L225
+] // rbn.common#L226
+
+boolean standardAndCustomParseCluster(Map descMap, final String description) { // rbn.common#L230
+    Integer clusterInt = descMap.clusterInt as Integer // rbn.common#L231
+    String  clusterName = ClustersMap[clusterInt] ?: UNKNOWN // rbn.common#L232
+
+    String  clusterHex = descMap.cluster ?: descMap.clusterId ?: zigbee.convertToHexString(clusterInt, 4) // rbn.common#L234
+    if (clusterName == null || clusterName == UNKNOWN) { // rbn.common#L235
+        logWarn "standardAndCustomParseCluster: zigbee received <b>unknown cluster:0x${clusterHex} (${clusterInt})</b> message (${descMap})" // rbn.common#L236
+        return false // rbn.common#L237
+    } // rbn.common#L238
+    String customParser = "customParse${clusterName}Cluster" // rbn.common#L239
+
+    if (this.respondsTo(customParser)) { // rbn.common#L241
+        this."${customParser}"(descMap) // rbn.common#L242
+        descMap.remove('additionalAttrs')?.each { final Map map -> this."${customParser}"(descMap + map) } // rbn.common#L243
+        return true // rbn.common#L244
+    } // rbn.common#L245
+    String standardParser = "standardParse${clusterName}Cluster" // rbn.common#L246
+
+    if (this.respondsTo(standardParser)) { // rbn.common#L248
+        this."${standardParser}"(descMap) // rbn.common#L249
+        descMap.remove('additionalAttrs')?.each { final Map map -> this."${standardParser}"(descMap + map) } // rbn.common#L250
+        return true // rbn.common#L251
+    } // rbn.common#L252
+    if (device?.getDataValue('model') != 'ZigUSB' && descMap.cluster != '0300') { // rbn.common#L253
+        logWarn "standardAndCustomParseCluster: <b>Missing</b> ${standardParser} or ${customParser} handler for <b>cluster:0x${clusterHex} (${clusterInt})</b> message (${descMap})" // rbn.common#L254
+    } // rbn.common#L255
+    return false // rbn.common#L256
+} // rbn.common#L257
+
+private static void updateRxStats(final Map state) { // rbn.common#L260
+    if (state.stats != null) { state.stats['rxCtr'] = (state.stats['rxCtr'] ?: 0) + 1 } else { state.stats = [:] } // rbn.common#L261
+} // rbn.common#L262
+
+public boolean isChattyDeviceReport(final Map descMap)  { // rbn.common#L264
+    if (_TRACE_ALL == true) { return false } // rbn.common#L265
+    if (this.respondsTo('isSpammyDPsToNotTrace')) { // rbn.common#L266
+        return isSpammyDPsToNotTrace(descMap) // rbn.common#L267
+    } // rbn.common#L268
+    return false // rbn.common#L269
+} // rbn.common#L270
+
+public boolean isSpammyDeviceReport(final Map descMap) { // rbn.common#L272
+    if (_TRACE_ALL == true) { return false } // rbn.common#L273
+    if (this.respondsTo('isSpammyDPsToIgnore')) { // rbn.common#L274
+        return isSpammyDPsToIgnore(descMap) // rbn.common#L275
+    } // rbn.common#L276
+    return false // rbn.common#L277
+} // rbn.common#L278
+
+@Field static final Map<Integer, String> ZdoClusterEnum = [ // rbn.common#L280
+    0x0002: 'Node Descriptor Request',  0x0005: 'Active Endpoints Request',   0x0006: 'Match Descriptor Request',  0x0022: 'Unbind Request',  0x0013: 'Device announce', 0x0034: 'Management Leave Request', // rbn.common#L281
+    0x8002: 'Node Descriptor Response', 0x8004: 'Simple Descriptor Response', 0x8005: 'Active Endpoints Response', 0x801D: 'Extended Simple Descriptor Response', 0x801E: 'Extended Active Endpoint Response', // rbn.common#L282
+    0x8021: 'Bind Response',            0x8022: 'Unbind Response',            0x8023: 'Bind Register Response',    0x8034: 'Management Leave Response' // rbn.common#L283
+] // rbn.common#L284
+
+private void parseZdoClusters(final Map descMap) { // rbn.common#L287
+    if (state.stats == null) { state.stats = [:] } // rbn.common#L288
+    final Integer clusterId = descMap.clusterInt as Integer // rbn.common#L289
+    final String clusterName = ZdoClusterEnum[clusterId] ?: "UNKNOWN_CLUSTER (0x${descMap.clusterId})" // rbn.common#L290
+    final String statusHex = ((List)descMap.data)[1] // rbn.common#L291
+    final Integer statusCode = hexStrToUnsignedInt(statusHex) // rbn.common#L292
+    final String statusName = ZigbeeStatusEnum[statusCode] ?: "0x${statusHex}" // rbn.common#L293
+    final String clusterInfo = "${device.displayName} Received ZDO ${clusterName} (0x${descMap.clusterId}) status ${statusName}" // rbn.common#L294
+    List<String> cmds = [] // rbn.common#L295
+    switch (clusterId) { // rbn.common#L296
+        case 0x0005 : // rbn.common#L297
+            state.stats['activeEpRqCtr'] = (state.stats['activeEpRqCtr'] ?: 0) + 1 // rbn.common#L298
+            if (settings?.logEnable) { log.debug "${clusterInfo}, data=${descMap.data} (Sequence Number:${descMap.data[0]}, data:${descMap.data})" } // rbn.common#L299
+
+            cmds += ["he raw ${device.deviceNetworkId} 0 0 0x8005 {00 00 00 00 01 01} {0x0000}"] // rbn.common#L301
+            sendZigbeeCommands(cmds) // rbn.common#L302
+            break // rbn.common#L303
+        case 0x0006 : // rbn.common#L304
+            state.stats['matchDescCtr'] = (state.stats['matchDescCtr'] ?: 0) + 1 // rbn.common#L305
+            if (settings?.logEnable) { log.debug "${clusterInfo}, data=${descMap.data} (Sequence Number:${descMap.data[0]}, Input cluster count:${descMap.data[5]} Input cluster: 0x${descMap.data[7] + descMap.data[6]})" } // rbn.common#L306
+            cmds += ["he raw ${device.deviceNetworkId} 0 0 0x8006 {00 00 00 00 00} {0x0000}"] // rbn.common#L307
+            sendZigbeeCommands(cmds) // rbn.common#L308
+            break // rbn.common#L309
+        case 0x0013 : // rbn.common#L310
+            state.stats['rejoinCtr'] = (state.stats['rejoinCtr'] ?: 0) + 1 // rbn.common#L311
+            if (settings?.logEnable) { log.debug "${clusterInfo}, rejoinCtr= ${state.stats['rejoinCtr']}, data=${descMap.data} (Sequence Number:${descMap.data[0]}, Device network ID: ${descMap.data[2] + descMap.data[1]}, Capability Information: ${descMap.data[11]})" } // rbn.common#L312
+            break // rbn.common#L313
+        case 0x8004 : // rbn.common#L314
+            if (settings?.logEnable) { log.debug "${clusterInfo}, data=${descMap.data} (Sequence Number:${descMap.data[0]}, status:${descMap.data[1]}, lenght:${hubitat.helper.HexUtils.hexStringToInt(descMap.data[4])}" } // rbn.common#L315
+            if (this.respondsTo('parseSimpleDescriptorResponse')) { parseSimpleDescriptorResponse(descMap) } // rbn.common#L316
+            break // rbn.common#L317
+        case 0x8005 : // rbn.common#L318
+            String endpointCount = descMap.data[4] // rbn.common#L319
+            String endpointList = descMap.data[5] // rbn.common#L320
+            if (settings?.logEnable) { log.debug "${clusterInfo}, (endpoint response) endpointCount = ${endpointCount}  endpointList = ${endpointList}" } // rbn.common#L321
+            break // rbn.common#L322
+        case 0x8021 : // rbn.common#L323
+            if (settings?.logEnable) { log.debug "${clusterInfo}, data=${descMap.data} (Sequence Number:${descMap.data[0]}, Status: ${descMap.data[1] == '00' ? 'Success' : '<b>Failure</b>'})" } // rbn.common#L324
+            break // rbn.common#L325
+        case 0x0002 : // rbn.common#L326
+        case 0x0036 : // rbn.common#L327
+        case 0x8022 : // rbn.common#L328
+        case 0x8033 : // rbn.common#L329
+        case 0x8034 : // rbn.common#L330
+            if (settings?.logEnable) { log.debug "${device.displayName} Unprocessed ZDO command: cluster=${descMap.clusterId} command=${descMap.command} attrId=${descMap.attrId} value=${descMap.value} data=${descMap.data}" } // rbn.common#L331
+            break // rbn.common#L332
+        default : // rbn.common#L333
+            if (settings?.logEnable) { log.warn "${device.displayName} Unprocessed ZDO command: cluster=${descMap.clusterId} command=${descMap.command} attrId=${descMap.attrId} value=${descMap.value} data=${descMap.data}" } // rbn.common#L334
+            break // rbn.common#L335
+    } // rbn.common#L336
+    if (this.respondsTo('customParseZdoClusters')) { customParseZdoClusters(descMap) } // rbn.common#L337
+} // rbn.common#L338
+
+private void parseGeneralCommandResponse(final Map descMap) { // rbn.common#L341
+    final int commandId = hexStrToUnsignedInt(descMap.command) // rbn.common#L342
+    switch (commandId) { // rbn.common#L343
+        case 0x01: parseReadAttributeResponse(descMap); break // rbn.common#L344
+        case 0x04: parseWriteAttributeResponse(descMap); break // rbn.common#L345
+        case 0x07: parseConfigureResponse(descMap); break // rbn.common#L346
+        case 0x09: parseReadReportingConfigResponse(descMap); break // rbn.common#L347
+        case 0x0B: parseDefaultCommandResponse(descMap); break // rbn.common#L348
+        default: // rbn.common#L349
+            final String commandName = ZigbeeGeneralCommandEnum[commandId] ?: "UNKNOWN_COMMAND (0x${descMap.command})" // rbn.common#L350
+            final String clusterName = clusterLookup(descMap.clusterInt) // rbn.common#L351
+            final String status = descMap.data in List ? ((List)descMap.data).last() : descMap.data // rbn.common#L352
+            final int statusCode = hexStrToUnsignedInt(status) // rbn.common#L353
+            final String statusName = ZigbeeStatusEnum[statusCode] ?: "0x${status}" // rbn.common#L354
+            if (statusCode > 0x00) { // rbn.common#L355
+                log.warn "zigbee ${commandName} ${clusterName} error: ${statusName}" // rbn.common#L356
+            } else if (settings.logEnable) { // rbn.common#L357
+                log.trace "zigbee ${commandName} ${clusterName}: ${descMap.data}" // rbn.common#L358
+            } // rbn.common#L359
+            break // rbn.common#L360
+    } // rbn.common#L361
+} // rbn.common#L362
+
+private void parseReadAttributeResponse(final Map descMap) { // rbn.common#L365
+    final List<String> data = descMap.data as List<String> // rbn.common#L366
+    final String attribute = data[1] + data[0] // rbn.common#L367
+    final int statusCode = hexStrToUnsignedInt(data[2]) // rbn.common#L368
+    final String status = ZigbeeStatusEnum[statusCode] ?: "0x${data}" // rbn.common#L369
+    if (statusCode > 0x00) { // rbn.common#L370
+        logWarn "zigbee read ${clusterLookup(descMap.clusterInt)} attribute 0x${attribute} error: ${status}" // rbn.common#L371
+    } // rbn.common#L372
+    else { // rbn.common#L373
+        logDebug "zigbee read ${clusterLookup(descMap.clusterInt)} attribute 0x${attribute} response: ${status} ${data}" // rbn.common#L374
+    } // rbn.common#L375
+} // rbn.common#L376
+
+private void parseWriteAttributeResponse(final Map descMap) { // rbn.common#L379
+    final String data = descMap.data in List ? ((List)descMap.data).first() : descMap.data // rbn.common#L380
+    final int statusCode = hexStrToUnsignedInt(data) // rbn.common#L381
+    final String statusName = ZigbeeStatusEnum[statusCode] ?: "0x${data}" // rbn.common#L382
+    if (statusCode > 0x00) { // rbn.common#L383
+        logWarn "zigbee response write ${clusterLookup(descMap.clusterInt)} attribute error: ${statusName}" // rbn.common#L384
+    } // rbn.common#L385
+    else { // rbn.common#L386
+        logDebug "zigbee response write ${clusterLookup(descMap.clusterInt)} attribute response: ${statusName}" // rbn.common#L387
+    } // rbn.common#L388
+} // rbn.common#L389
+
+private void parseConfigureResponse(final Map descMap) { // rbn.common#L392
+
+    final String status = ((List)descMap.data).first() // rbn.common#L394
+    final int statusCode = hexStrToUnsignedInt(status) // rbn.common#L395
+    if (statusCode == 0x00 && settings.enableReporting != false) { // rbn.common#L396
+        state.reportingEnabled = true // rbn.common#L397
+    } // rbn.common#L398
+    final String statusName = ZigbeeStatusEnum[statusCode] ?: "0x${status}" // rbn.common#L399
+    if (statusCode > 0x00) { // rbn.common#L400
+        log.warn "zigbee configure reporting error: ${statusName} ${descMap.data}" // rbn.common#L401
+    } else { // rbn.common#L402
+        logDebug "zigbee configure reporting response: ${statusName} ${descMap.data}" // rbn.common#L403
+    } // rbn.common#L404
+} // rbn.common#L405
+
+private void parseReadReportingConfigResponse(final Map descMap) { // rbn.common#L408
+    int status = zigbee.convertHexToInt(descMap.data[0]) // rbn.common#L409
+
+    if (status == 0) { // rbn.common#L411
+
+        int min = zigbee.convertHexToInt(descMap.data[6]) * 256 + zigbee.convertHexToInt(descMap.data[5]) // rbn.common#L413
+        int max = zigbee.convertHexToInt(descMap.data[8] + descMap.data[7]) // rbn.common#L414
+        int delta = 0 // rbn.common#L415
+        if (descMap.data.size() >= 11) { // rbn.common#L416
+            delta = zigbee.convertHexToInt(descMap.data[10] + descMap.data[9]) // rbn.common#L417
+        } // rbn.common#L418
+        else if (descMap.data.size() == 10) { // rbn.common#L419
+            delta = zigbee.convertHexToInt(descMap.data[9]) // rbn.common#L420
+        } // rbn.common#L421
+        else { // rbn.common#L422
+            logTrace "descMap.data.size = ${descMap.data.size()}" // rbn.common#L423
+        } // rbn.common#L424
+        logDebug "Received Read Reporting Configuration Response (0x09) for cluster:${descMap.clusterId} attribute:${descMap.data[3] + descMap.data[2]}, data=${descMap.data} (Status: ${descMap.data[0] == '00' ? 'Success' : '<b>Failure</b>'}) min=${min} max=${max} delta=${delta}" // rbn.common#L425
+    } // rbn.common#L426
+    else { // rbn.common#L427
+        logWarn "<b>Not Found (0x8b)</b> Read Reporting Configuration Response for cluster:${descMap.clusterId} attribute:${descMap.data[3] + descMap.data[2]}, data=${descMap.data} (Status: ${descMap.data[0] == '00' ? 'Success' : '<b>Failure</b>'})" // rbn.common#L428
+    } // rbn.common#L429
+} // rbn.common#L430
+
+private Boolean executeCustomHandler(String handlerName, Object handlerArgs) { // rbn.common#L432
+    if (!this.respondsTo(handlerName)) { // rbn.common#L433
+        logTrace "executeCustomHandler: function <b>${handlerName}</b> not found" // rbn.common#L434
+        return false // rbn.common#L435
+    } // rbn.common#L436
+
+    Boolean result = false // rbn.common#L438
+    try { // rbn.common#L439
+        result = "$handlerName"(handlerArgs) // rbn.common#L440
+    } // rbn.common#L441
+    catch (e) { // rbn.common#L442
+        logWarn "executeCustomHandler: Exception '${e}'caught while processing <b>$handlerName</b>(<b>$handlerArgs</b>) (val=${fncmd}))" // rbn.common#L443
+        return false // rbn.common#L444
+    } // rbn.common#L445
+
+    return result // rbn.common#L447
+} // rbn.common#L448
+
+private void parseDefaultCommandResponse(final Map descMap) { // rbn.common#L451
+    final List<String> data = descMap.data as List<String> // rbn.common#L452
+    final String commandId = data[0] // rbn.common#L453
+    final int statusCode = hexStrToUnsignedInt(data[1]) // rbn.common#L454
+    final String status = ZigbeeStatusEnum[statusCode] ?: "0x${data[1]}" // rbn.common#L455
+    if (statusCode > 0x00) { // rbn.common#L456
+        logWarn "zigbee ${clusterLookup(descMap.clusterInt)} command 0x${commandId} error: ${status}" // rbn.common#L457
+    } else { // rbn.common#L458
+        logDebug "zigbee ${clusterLookup(descMap.clusterInt)} command 0x${commandId} response: ${status}" // rbn.common#L459
+
+        if (this.respondsTo('customParseDefaultCommandResponse')) { // rbn.common#L461
+            customParseDefaultCommandResponse(descMap) // rbn.common#L462
+        } // rbn.common#L463
+    } // rbn.common#L464
+} // rbn.common#L465
+
+@Field static final int ATTRIBUTE_READING_INFO_SET = 0x0000 // rbn.common#L468
+@Field static final int FIRMWARE_VERSION_ID = 0x4000 // rbn.common#L469
+@Field static final int PING_ATTR_ID = 0x01 // rbn.common#L470
+
+@Field static final Map<Integer, String> ZigbeeStatusEnum = [ // rbn.common#L472
+    0x00: 'Success', 0x01: 'Failure', 0x02: 'Not Authorized', 0x80: 'Malformed Command', 0x81: 'Unsupported COMMAND', 0x85: 'Invalid Field', 0x86: 'Unsupported Attribute', 0x87: 'Invalid Value', 0x88: 'Read Only', // rbn.common#L473
+    0x89: 'Insufficient Space', 0x8A: 'Duplicate Exists', 0x8B: 'Not Found', 0x8C: 'Unreportable Attribute', 0x8D: 'Invalid Data Type', 0x8E: 'Invalid Selector', 0x94: 'Time out', 0x9A: 'Notification Pending', 0xC3: 'Unsupported Cluster' // rbn.common#L474
+] // rbn.common#L475
+
+@Field static final Map<Integer, String> ZigbeeGeneralCommandEnum = [ // rbn.common#L477
+    0x00: 'Read Attributes', 0x01: 'Read Attributes Response', 0x02: 'Write Attributes', 0x03: 'Write Attributes Undivided', 0x04: 'Write Attributes Response', 0x05: 'Write Attributes No Response', 0x06: 'Configure Reporting', // rbn.common#L478
+    0x07: 'Configure Reporting Response', 0x08: 'Read Reporting Configuration', 0x09: 'Read Reporting Configuration Response', 0x0A: 'Report Attributes', 0x0B: 'Default Response', 0x0C: 'Discover Attributes', 0x0D: 'Discover Attributes Response', // rbn.common#L479
+    0x0E: 'Read Attributes Structured', 0x0F: 'Write Attributes Structured', 0x10: 'Write Attributes Structured Response', 0x11: 'Discover Commands Received', 0x12: 'Discover Commands Received Response', 0x13: 'Discover Commands Generated', // rbn.common#L480
+    0x14: 'Discover Commands Generated Response', 0x15: 'Discover Attributes Extended', 0x16: 'Discover Attributes Extended Response' // rbn.common#L481
+] // rbn.common#L482
+
+@Field static final int ROLLING_AVERAGE_N = 10 // rbn.common#L484
+private BigDecimal approxRollingAverage(BigDecimal avgPar, BigDecimal newSample) { // rbn.common#L485
+    BigDecimal avg = avgPar // rbn.common#L486
+    if (avg == null || avg == 0) { avg = newSample } // rbn.common#L487
+    avg -= avg / ROLLING_AVERAGE_N // rbn.common#L488
+    avg += newSample / ROLLING_AVERAGE_N // rbn.common#L489
+    return avg // rbn.common#L490
+} // rbn.common#L491
+
+private void handlePingResponse() { // rbn.common#L493
+    Long now = new Date().getTime() // rbn.common#L494
+    if (state.lastRx == null) { state.lastRx = [:] } // rbn.common#L495
+    state.lastRx['checkInTime'] = now // rbn.common#L496
+
+    int timeRunning = now.toInteger() - (state.lastTx['pingTime'] ?: '0').toInteger() // rbn.common#L498
+    if (timeRunning > 0 && timeRunning < MAX_PING_MILISECONDS) { // rbn.common#L499
+        state.stats['pingsOK'] = (state.stats['pingsOK'] ?: 0) + 1 // rbn.common#L500
+        if (timeRunning < safeToInt((state.stats['pingsMin'] ?: '9999'))) { state.stats['pingsMin'] = timeRunning } // rbn.common#L501
+        if (timeRunning > safeToInt((state.stats['pingsMax'] ?: '0')))   { state.stats['pingsMax'] = timeRunning } // rbn.common#L502
+        state.stats['pingsAvg'] = approxRollingAverage(safeToDouble(state.stats['pingsAvg']), safeToDouble(timeRunning)) as int // rbn.common#L503
+        sendRttEvent() // rbn.common#L504
+    } // rbn.common#L505
+    else { // rbn.common#L506
+        logWarn "unexpected ping timeRunning=${timeRunning} " // rbn.common#L507
+    } // rbn.common#L508
+    state.states['isPing'] = false // rbn.common#L509
+} // rbn.common#L510
+
+@Field static final Map powerSourceOpts =  [ defaultValue: 0, options: [0: 'unknown', 1: 'mains', 2: 'mains', 3: 'battery', 4: 'dc', 5: 'emergency mains', 6: 'emergency mains']] // rbn.common#L517
+
+private void standardParseBasicCluster(final Map descMap) { // rbn.common#L520
+    Long now = new Date().getTime() // rbn.common#L521
+    if (state.lastRx == null) { state.lastRx = [:] } // rbn.common#L522
+    state.lastRx['checkInTime'] = now // rbn.common#L523
+    boolean isPing = state.states?.isPing ?: false // rbn.common#L524
+    switch (descMap.attrInt as Integer) { // rbn.common#L525
+        case 0x0000: // rbn.common#L526
+            logDebug "Basic cluster: ZCLVersion = ${descMap?.value}" // rbn.common#L527
+            break // rbn.common#L528
+        case PING_ATTR_ID: // rbn.common#L529
+            if (isPing) { // rbn.common#L530
+                handlePingResponse() // rbn.common#L531
+            } // rbn.common#L532
+            else { // rbn.common#L533
+                logTrace "Tuya check-in message (attribute ${descMap.attrId} reported: ${descMap.value})" // rbn.common#L534
+            } // rbn.common#L535
+            break // rbn.common#L536
+        case 0x0004: // rbn.common#L537
+            logDebug "received device manufacturer ${descMap?.value}" // rbn.common#L538
+
+            String manufacturer = device.getDataValue('manufacturer') // rbn.common#L540
+            if ((manufacturer == null || manufacturer == 'unknown') && (descMap?.value != null)) { // rbn.common#L541
+                logWarn "updating device manufacturer from ${manufacturer} to ${descMap?.value}" // rbn.common#L542
+                device.updateDataValue('manufacturer', descMap?.value) // rbn.common#L543
+            } // rbn.common#L544
+            break // rbn.common#L545
+        case 0x0005: // rbn.common#L546
+            if (isPing) { // rbn.common#L547
+                handlePingResponse() // rbn.common#L548
+            } // rbn.common#L549
+            else { // rbn.common#L550
+                logDebug "received device model ${descMap?.value}" // rbn.common#L551
+
+                String model = device.getDataValue('model') // rbn.common#L553
+                if ((model == null || model == 'unknown') && (descMap?.value != null)) { // rbn.common#L554
+                    logWarn "updating device model from ${model} to ${descMap?.value}" // rbn.common#L555
+                    device.updateDataValue('model', descMap?.value) // rbn.common#L556
+                } // rbn.common#L557
+            } // rbn.common#L558
+            break // rbn.common#L559
+        case 0x0007: // rbn.common#L560
+            String powerSourceReported = powerSourceOpts.options[descMap?.value as int] // rbn.common#L561
+            logDebug "received Power source <b>${powerSourceReported}</b> (${descMap?.value})" // rbn.common#L562
+            String currentPowerSource = device.getDataValue('powerSource') // rbn.common#L563
+            if (currentPowerSource == null || currentPowerSource == 'unknown') { // rbn.common#L564
+                logInfo "updating device powerSource from ${currentPowerSource} to ${powerSourceReported}" // rbn.common#L565
+                sendEvent(name: 'powerSource', value: powerSourceReported, type: 'physical') // rbn.common#L566
+            } // rbn.common#L567
+            break // rbn.common#L568
+        case 0xFFDF: // rbn.common#L569
+            logDebug "Tuya check-in (Cluster Revision=${descMap?.value})" // rbn.common#L570
+            break // rbn.common#L571
+        case 0xFFE2: // rbn.common#L572
+            logDebug "Tuya check-in (AppVersion=${descMap?.value})" // rbn.common#L573
+            break // rbn.common#L574
+        case [0xFFE0, 0xFFE1, 0xFFE3, 0xFFE4] : // rbn.common#L575
+            logTrace "Tuya attribute ${descMap?.attrId} value=${descMap?.value}" // rbn.common#L576
+            break // rbn.common#L577
+        case 0xFFFE: // rbn.common#L578
+            logTrace "Tuya attributeReportingStatus (attribute FFFE) value=${descMap?.value}" // rbn.common#L579
+            break // rbn.common#L580
+        case FIRMWARE_VERSION_ID: // rbn.common#L581
+            final String version = descMap.value ?: 'unknown' // rbn.common#L582
+            logInfo "device firmware version is ${version}" // rbn.common#L583
+            updateDataValue('softwareBuild', version) // rbn.common#L584
+            break // rbn.common#L585
+        case [0xFF01, 0xFF02]: // rbn.common#L586
+            if (this.respondsTo('parseXiaomiLegacyStruct')) { parseXiaomiLegacyStruct(descMap) } // rbn.common#L587
+            else { logDebug "Basic cluster attribute 0x${descMap.attrId} (Xiaomi struct, no decoder included): ${descMap.value}" } // rbn.common#L588
+            break // rbn.common#L589
+        default: // rbn.common#L590
+            logDebug "zigbee received unknown Basic cluster attribute 0x${descMap.attrId} (value ${descMap.value})" // rbn.common#L591
+            break // rbn.common#L592
+    } // rbn.common#L593
+} // rbn.common#L594
+
+private void standardParsePollControlCluster(final Map descMap) { // rbn.common#L596
+    switch (descMap.attrInt as Integer) { // rbn.common#L597
+        case 0x0000: logDebug "PollControl cluster: CheckInInterval = ${descMap?.value}" ; break // rbn.common#L598
+        case 0x0001: logDebug "PollControl cluster: LongPollInterval = ${descMap?.value}" ; break // rbn.common#L599
+        case 0x0002: logDebug "PollControl cluster: ShortPollInterval = ${descMap?.value}" ; break // rbn.common#L600
+        case 0x0003: logDebug "PollControl cluster: FastPollTimeout = ${descMap?.value}" ; break // rbn.common#L601
+        case 0x0004: logDebug "PollControl cluster: CheckInIntervalMin = ${descMap?.value}" ; break // rbn.common#L602
+        case 0x0005: logDebug "PollControl cluster: LongPollIntervalMin = ${descMap?.value}" ; break // rbn.common#L603
+        case 0x0006: logDebug "PollControl cluster: FastPollTimeoutMax = ${descMap?.value}" ; break // rbn.common#L604
+        default: logDebug "zigbee received unknown PollControl cluster attribute 0x${descMap.attrId} (value ${descMap.value})" ; break // rbn.common#L605
+    } // rbn.common#L606
+} // rbn.common#L607
+
+public void clearIsDigital()        { state.states['isDigital'] = false } // rbn.common#L609
+void switchDebouncingClear() { state.states['debounce']  = false } // rbn.common#L610
+void isRefreshRequestClear() { state.states['isRefresh'] = false } // rbn.common#L611
+
+Map myParseDescriptionAsMap(String description) { // rbn.common#L613
+    Map descMap = [:] // rbn.common#L614
+
+    if (isAqara()) { description = description.replace('01FF42', '01FF41').replace('02FF42', '02FF41') } // rbn.common#L616
+    try { // rbn.common#L617
+        descMap = zigbee.parseDescriptionAsMap(description) // rbn.common#L618
+    } // rbn.common#L619
+    catch (e1) { // rbn.common#L620
+        logWarn "exception ${e1} caught while parseDescriptionAsMap <b>myParseDescriptionAsMap</b> description:  ${description}" // rbn.common#L621
+
+        descMap = [:] // rbn.common#L623
+        try { // rbn.common#L624
+            descMap += description.replaceAll('\\[|\\]', '').split(',').collectEntries { entry -> // rbn.common#L625
+                List<String> pair = entry.split(':') // rbn.common#L626
+                [(pair.first().trim()): pair.last().trim()] // rbn.common#L627
+            } // rbn.common#L628
+        } // rbn.common#L629
+        catch (e2) { // rbn.common#L630
+            logWarn "exception ${e2} caught while parsing using an alternative method <b>myParseDescriptionAsMap</b> description:  ${description}" // rbn.common#L631
+            return [:] // rbn.common#L632
+        } // rbn.common#L633
+        logDebug "alternative method parsing success: descMap=${descMap}" // rbn.common#L634
+    } // rbn.common#L635
+    return descMap // rbn.common#L636
+} // rbn.common#L637
+
+public String intTo16bitUnsignedHex(int value) { // rbn.common#L639
+    String hexStr = zigbee.convertToHexString(value.toInteger(), 4) // rbn.common#L640
+    return new String(hexStr.substring(2, 4) + hexStr.substring(0, 2)) // rbn.common#L641
+} // rbn.common#L642
+
+public String intTo8bitUnsignedHex(int value) { // rbn.common#L644
+    return zigbee.convertToHexString(value.toInteger(), 2) // rbn.common#L645
+} // rbn.common#L646
+
+public void aqaraBlackMagic() { // rbn.common#L648
+    List<String> cmds = [] // rbn.common#L649
+    if (this.respondsTo('customAqaraBlackMagic')) { // rbn.common#L650
+        cmds = customAqaraBlackMagic() // rbn.common#L651
+    } // rbn.common#L652
+    if (cmds != null && !cmds.isEmpty()) { // rbn.common#L653
+        logDebug 'sending aqaraBlackMagic()' // rbn.common#L654
+        sendZigbeeCommands(cmds) // rbn.common#L655
+        return // rbn.common#L656
+    } // rbn.common#L657
+    logDebug 'aqaraBlackMagic() was SKIPPED' // rbn.common#L658
+} // rbn.common#L659
+
+public List<String> initializeDevice() { // rbn.common#L662
+    List<String> cmds = [] // rbn.common#L663
+    logInfo 'initializeDevice...' // rbn.common#L664
+    if (this.respondsTo('customInitializeDevice')) { // rbn.common#L665
+        List<String> customCmds = customInitializeDevice() // rbn.common#L666
+        if (customCmds != null && !customCmds.isEmpty()) { cmds +=  customCmds } // rbn.common#L667
+    } // rbn.common#L668
+    else { logDebug 'no customInitializeDevice method defined' } // rbn.common#L669
+    logDebug "initializeDevice(): cmds=${cmds}" // rbn.common#L670
+    return cmds // rbn.common#L671
+} // rbn.common#L672
+
+public List<String> configureDevice() { // rbn.common#L675
+    List<String> cmds = [] // rbn.common#L676
+    logInfo 'configureDevice...' // rbn.common#L677
+    if (this.respondsTo('customConfigureDevice')) { // rbn.common#L678
+        List<String> customCmds = customConfigureDevice() // rbn.common#L679
+        if (customCmds != null && !customCmds.isEmpty()) { cmds +=  customCmds } // rbn.common#L680
+    } // rbn.common#L681
+    else { logDebug 'no customConfigureDevice method defined' } // rbn.common#L682
+
+    logDebug "configureDevice(): cmds=${cmds}" // rbn.common#L684
+    return cmds // rbn.common#L685
+} // rbn.common#L686
+
+List<String> customHandlers(final List customHandlersList) { // rbn.common#L694
+    List<String> cmds = [] // rbn.common#L695
+    if (customHandlersList != null && !customHandlersList.isEmpty()) { // rbn.common#L696
+        customHandlersList.each { handler -> // rbn.common#L697
+            if (this.respondsTo(handler)) { // rbn.common#L698
+                List<String> customCmds = this."${handler}"() // rbn.common#L699
+                if (customCmds != null && !customCmds.isEmpty()) { cmds +=  customCmds } // rbn.common#L700
+            } // rbn.common#L701
+        } // rbn.common#L702
+    } // rbn.common#L703
+    return cmds // rbn.common#L704
+} // rbn.common#L705
+
+public void refresh() { // rbn.common#L707
+    logDebug "refresh()... DEVICE_TYPE is ${DEVICE_TYPE} model=${device.getDataValue('model')} manufacturer=${device.getDataValue('manufacturer')}" // rbn.common#L708
+    checkDriverVersion(state) // rbn.common#L709
+    List<String> cmds = [], customCmds = [] // rbn.common#L710
+    if (this.respondsTo('customRefresh')) { // rbn.common#L711
+        customCmds = customRefresh() // rbn.common#L712
+        if (customCmds != null && !customCmds.isEmpty()) { cmds +=  customCmds } else { logDebug 'no customRefresh method defined' } // rbn.common#L713
+    } // rbn.common#L714
+    else { // rbn.common#L715
+        customCmds = customHandlers(['onOffRefresh', 'groupsRefresh', 'batteryRefresh', 'levelRefresh', 'temperatureRefresh', 'humidityRefresh', 'illuminanceRefresh']) // rbn.common#L716
+        if (customCmds != null && !customCmds.isEmpty()) { cmds +=  customCmds } else { logDebug 'no libraries refresh() defined' } // rbn.common#L717
     } // rbn.common#L718
-} // rbn.common#L719
+    if (cmds != null && !cmds.isEmpty()) { // rbn.common#L719
+        logDebug "refresh() cmds=${cmds}" // rbn.common#L720
+        setRefreshRequest() // rbn.common#L721
+        sendZigbeeCommands(cmds) // rbn.common#L722
+    } // rbn.common#L723
+    else { // rbn.common#L724
+        logDebug "no refresh() commands defined for device type ${DEVICE_TYPE}" // rbn.common#L725
+    } // rbn.common#L726
+} // rbn.common#L727
 
-public void setRefreshRequest()   { if (state.states == null) { state.states = [:] } ; state.states['isRefresh'] = true; runInMillis(REFRESH_TIMER, 'clearRefreshRequest', [overwrite: true]) } // rbn.common#L721
-public void clearRefreshRequest() { if (state.states == null) { state.states = [:] } ; state.states['isRefresh'] = false } // rbn.common#L722
-public void clearInfoEvent()      { sendInfoEvent('clear') } // rbn.common#L723
+public void setRefreshRequest()   { if (state.states == null) { state.states = [:] } ; state.states['isRefresh'] = true; runInMillis(REFRESH_TIMER, 'clearRefreshRequest', [overwrite: true]) } // rbn.common#L729
+public void clearRefreshRequest() { if (state.states == null) { state.states = [:] } ; state.states['isRefresh'] = false } // rbn.common#L730
+public void clearInfoEvent()      { sendInfoEvent('clear') } // rbn.common#L731
 
-public void sendInfoEvent(String info=null) { // rbn.common#L725
-    if (info == null || info == 'clear') { // rbn.common#L726
-        logDebug 'clearing the Status event' // rbn.common#L727
-        sendEvent(name: '_status_', value: 'clear', type: 'digital') // rbn.common#L728
-    } // rbn.common#L729
-    else { // rbn.common#L730
-        logInfo "${info}" // rbn.common#L731
-        sendEvent(name: '_status_', value: info, type: 'digital') // rbn.common#L732
-        runIn(INFO_AUTO_CLEAR_PERIOD, 'clearInfoEvent') // rbn.common#L733
-    } // rbn.common#L734
-} // rbn.common#L735
+public void sendInfoEvent(String info=null) { // rbn.common#L733
+    if (info == null || info == 'clear') { // rbn.common#L734
+        logDebug 'clearing the Status event' // rbn.common#L735
+        sendEvent(name: '_status_', value: 'clear', type: 'digital') // rbn.common#L736
+    } // rbn.common#L737
+    else { // rbn.common#L738
+        logInfo "${info}" // rbn.common#L739
+        sendEvent(name: '_status_', value: info, type: 'digital') // rbn.common#L740
+        runIn(INFO_AUTO_CLEAR_PERIOD, 'clearInfoEvent') // rbn.common#L741
+    } // rbn.common#L742
+} // rbn.common#L743
 
-public void ping() { // rbn.common#L737
-    if (state.lastTx == null ) { state.lastTx = [:] } ; state.lastTx['pingTime'] = new Date().getTime() // rbn.common#L738
-    if (state.states == null ) { state.states = [:] } ; state.states['isPing'] = true // rbn.common#L739
-    scheduleCommandTimeoutCheck() // rbn.common#L740
-    int  pingAttr = (device.getDataValue('manufacturer') == 'SONOFF') ? 0x05 : PING_ATTR_ID // rbn.common#L741
-    if (isVirtual()) { runInMillis(10, 'virtualPong') } // rbn.common#L742
-    else if (device.getDataValue('manufacturer') == 'Aqara') { // rbn.common#L743
-        logDebug 'Aqara device ping...' // rbn.common#L744
-        sendZigbeeCommands(zigbee.readAttribute(zigbee.BASIC_CLUSTER, pingAttr, [destEndpoint: 0x01], 0) ) // rbn.common#L745
-    } // rbn.common#L746
-    else { sendZigbeeCommands(zigbee.readAttribute(zigbee.BASIC_CLUSTER, pingAttr, [:], 0) ) } // rbn.common#L747
-    logDebug 'ping...' // rbn.common#L748
-} // rbn.common#L749
+public void ping() { // rbn.common#L745
+    if (state.lastTx == null ) { state.lastTx = [:] } ; state.lastTx['pingTime'] = new Date().getTime() // rbn.common#L746
+    if (state.states == null ) { state.states = [:] } ; state.states['isPing'] = true // rbn.common#L747
+    scheduleCommandTimeoutCheck() // rbn.common#L748
+    int  pingAttr = (device.getDataValue('manufacturer') == 'SONOFF') ? 0x05 : PING_ATTR_ID // rbn.common#L749
+    if (isVirtual()) { runInMillis(10, 'virtualPong') } // rbn.common#L750
+    else if (device.getDataValue('manufacturer') == 'Aqara') { // rbn.common#L751
+        logDebug 'Aqara device ping...' // rbn.common#L752
+        sendZigbeeCommands(zigbee.readAttribute(zigbee.BASIC_CLUSTER, pingAttr, [destEndpoint: 0x01], 0) ) // rbn.common#L753
+    } // rbn.common#L754
+    else { sendZigbeeCommands(zigbee.readAttribute(zigbee.BASIC_CLUSTER, pingAttr, [:], 0) ) } // rbn.common#L755
+    logDebug 'ping...' // rbn.common#L756
+} // rbn.common#L757
 
-private void virtualPong() { // rbn.common#L751
-    logDebug 'virtualPing: pong!' // rbn.common#L752
-    Long now = new Date().getTime() // rbn.common#L753
-    int timeRunning = now.toInteger() - (state.lastTx['pingTime'] ?: '0').toInteger() // rbn.common#L754
-    if (timeRunning > 0 && timeRunning < MAX_PING_MILISECONDS) { // rbn.common#L755
-        state.stats['pingsOK'] = (state.stats['pingsOK'] ?: 0) + 1 // rbn.common#L756
-        if (timeRunning < safeToInt((state.stats['pingsMin'] ?: '9999'))) { state.stats['pingsMin'] = timeRunning } // rbn.common#L757
-        if (timeRunning > safeToInt((state.stats['pingsMax'] ?: '0')))   { state.stats['pingsMax'] = timeRunning } // rbn.common#L758
-        state.stats['pingsAvg'] = approxRollingAverage(safeToDouble(state.stats['pingsAvg']), safeToDouble(timeRunning)) as int // rbn.common#L759
-        sendRttEvent() // rbn.common#L760
-    } // rbn.common#L761
-    else { // rbn.common#L762
-        logWarn "unexpected ping timeRunning=${timeRunning} " // rbn.common#L763
-    } // rbn.common#L764
-    state.states['isPing'] = false // rbn.common#L765
-    unscheduleCommandTimeoutCheck(state) // rbn.common#L766
-} // rbn.common#L767
+private void virtualPong() { // rbn.common#L759
+    logDebug 'virtualPing: pong!' // rbn.common#L760
+    Long now = new Date().getTime() // rbn.common#L761
+    int timeRunning = now.toInteger() - (state.lastTx['pingTime'] ?: '0').toInteger() // rbn.common#L762
+    if (timeRunning > 0 && timeRunning < MAX_PING_MILISECONDS) { // rbn.common#L763
+        state.stats['pingsOK'] = (state.stats['pingsOK'] ?: 0) + 1 // rbn.common#L764
+        if (timeRunning < safeToInt((state.stats['pingsMin'] ?: '9999'))) { state.stats['pingsMin'] = timeRunning } // rbn.common#L765
+        if (timeRunning > safeToInt((state.stats['pingsMax'] ?: '0')))   { state.stats['pingsMax'] = timeRunning } // rbn.common#L766
+        state.stats['pingsAvg'] = approxRollingAverage(safeToDouble(state.stats['pingsAvg']), safeToDouble(timeRunning)) as int // rbn.common#L767
+        sendRttEvent() // rbn.common#L768
+    } // rbn.common#L769
+    else { // rbn.common#L770
+        logWarn "unexpected ping timeRunning=${timeRunning} " // rbn.common#L771
+    } // rbn.common#L772
+    state.states['isPing'] = false // rbn.common#L773
+    unscheduleCommandTimeoutCheck(state) // rbn.common#L774
+} // rbn.common#L775
 
-public void sendRttEvent( String value=null) { // rbn.common#L769
-    Long now = new Date().getTime() // rbn.common#L770
-    if (state.lastTx == null ) { state.lastTx = [:] } // rbn.common#L771
-    int timeRunning = now.toInteger() - (state.lastTx['pingTime'] ?: now).toInteger() // rbn.common#L772
-    String descriptionText = "Round-trip time is ${timeRunning} ms (min=${state.stats['pingsMin']} max=${state.stats['pingsMax']} average=${state.stats['pingsAvg']})" // rbn.common#L773
-    if (value == null) { // rbn.common#L774
-        logInfo "${descriptionText}" // rbn.common#L775
-        sendEvent(name: 'rtt', value: timeRunning, descriptionText: descriptionText, unit: 'ms', type: 'physical') // rbn.common#L776
-    } // rbn.common#L777
-    else { // rbn.common#L778
-        descriptionText = "Round-trip time : ${value}" // rbn.common#L779
-        logInfo "${descriptionText}" // rbn.common#L780
-        sendEvent(name: 'rtt', value: value, descriptionText: descriptionText, type: 'physical') // rbn.common#L781
-    } // rbn.common#L782
-} // rbn.common#L783
-
-private String clusterLookup(final Object cluster) { // rbn.common#L785
-    if (cluster != null) { // rbn.common#L786
-        return zigbee.clusterLookup(cluster.toInteger()) ?: "private cluster 0x${intToHexStr(cluster.toInteger())}" // rbn.common#L787
-    } // rbn.common#L788
-    logWarn 'cluster is NULL!' // rbn.common#L789
-    return 'NULL' // rbn.common#L790
+public void sendRttEvent( String value=null) { // rbn.common#L777
+    Long now = new Date().getTime() // rbn.common#L778
+    if (state.lastTx == null ) { state.lastTx = [:] } // rbn.common#L779
+    int timeRunning = now.toInteger() - (state.lastTx['pingTime'] ?: now).toInteger() // rbn.common#L780
+    String descriptionText = "Round-trip time is ${timeRunning} ms (min=${state.stats['pingsMin']} max=${state.stats['pingsMax']} average=${state.stats['pingsAvg']})" // rbn.common#L781
+    if (value == null) { // rbn.common#L782
+        logInfo "${descriptionText}" // rbn.common#L783
+        sendEvent(name: 'rtt', value: timeRunning, descriptionText: descriptionText, unit: 'ms', type: 'physical') // rbn.common#L784
+    } // rbn.common#L785
+    else { // rbn.common#L786
+        descriptionText = "Round-trip time : ${value}" // rbn.common#L787
+        logInfo "${descriptionText}" // rbn.common#L788
+        sendEvent(name: 'rtt', value: value, descriptionText: descriptionText, type: 'physical') // rbn.common#L789
+    } // rbn.common#L790
 } // rbn.common#L791
 
-private void scheduleCommandTimeoutCheck(int delay = COMMAND_TIMEOUT) { // rbn.common#L793
-    if (state.states == null) { state.states = [:] } // rbn.common#L794
-    state.states['isTimeoutCheck'] = true // rbn.common#L795
-    runIn(delay, 'deviceCommandTimeout') // rbn.common#L796
-} // rbn.common#L797
+private String clusterLookup(final Object cluster) { // rbn.common#L793
+    if (cluster != null) { // rbn.common#L794
+        return zigbee.clusterLookup(cluster.toInteger()) ?: "private cluster 0x${intToHexStr(cluster.toInteger())}" // rbn.common#L795
+    } // rbn.common#L796
+    logWarn 'cluster is NULL!' // rbn.common#L797
+    return 'NULL' // rbn.common#L798
+} // rbn.common#L799
 
-void unscheduleCommandTimeoutCheck(final Map state) { // rbn.common#L800
-    if (state.states == null) { state.states = [:] } // rbn.common#L801
-    if (state.states['isTimeoutCheck'] == true) { // rbn.common#L802
-        state.states['isTimeoutCheck'] = false // rbn.common#L803
-        unschedule('deviceCommandTimeout') // rbn.common#L804
-    } // rbn.common#L805
-} // rbn.common#L806
+private void scheduleCommandTimeoutCheck(int delay = COMMAND_TIMEOUT) { // rbn.common#L801
+    if (state.states == null) { state.states = [:] } // rbn.common#L802
+    state.states['isTimeoutCheck'] = true // rbn.common#L803
+    runIn(delay, 'deviceCommandTimeout') // rbn.common#L804
+} // rbn.common#L805
 
-void deviceCommandTimeout() { // rbn.common#L808
-    logWarn 'no response received (sleepy device or offline?)' // rbn.common#L809
-    sendRttEvent('timeout') // rbn.common#L810
-    state.stats['pingsFail'] = (state.stats['pingsFail'] ?: 0) + 1 // rbn.common#L811
-    if (state.health?.isHealthCheck == true) { // rbn.common#L812
-        logWarn 'device health check failed!' // rbn.common#L813
-        state.health?.checkCtr3 = (state.health?.checkCtr3 ?: 0 ) + 1 // rbn.common#L814
-        if (state.health?.checkCtr3 >= PRESENCE_COUNT_THRESHOLD) { // rbn.common#L815
-            if ((device.currentValue('healthStatus') ?: 'unknown') != 'offline' ) { // rbn.common#L816
-                sendHealthStatusEvent('offline') // rbn.common#L817
-            } // rbn.common#L818
-        } // rbn.common#L819
-        state.health['isHealthCheck'] = false // rbn.common#L820
-    } // rbn.common#L821
-} // rbn.common#L822
+void unscheduleCommandTimeoutCheck(final Map state) { // rbn.common#L808
+    if (state.states == null) { state.states = [:] } // rbn.common#L809
+    if (state.states['isTimeoutCheck'] == true) { // rbn.common#L810
+        state.states['isTimeoutCheck'] = false // rbn.common#L811
+        unschedule('deviceCommandTimeout') // rbn.common#L812
+    } // rbn.common#L813
+} // rbn.common#L814
 
-private void scheduleDeviceHealthCheck(final int intervalMins, final int healthMethod) { // rbn.common#L824
-    if (healthMethod == 1 || healthMethod == 2)  { // rbn.common#L825
-        String cron = getCron( intervalMins * 60 ) // rbn.common#L826
-        schedule(cron, 'deviceHealthCheck') // rbn.common#L827
-        logDebug "deviceHealthCheck is scheduled every ${intervalMins} minutes" // rbn.common#L828
+void deviceCommandTimeout() { // rbn.common#L816
+    logWarn 'no response received (sleepy device or offline?)' // rbn.common#L817
+    sendRttEvent('timeout') // rbn.common#L818
+    state.stats['pingsFail'] = (state.stats['pingsFail'] ?: 0) + 1 // rbn.common#L819
+    if (state.health?.isHealthCheck == true) { // rbn.common#L820
+        logWarn 'device health check failed!' // rbn.common#L821
+        state.health?.checkCtr3 = (state.health?.checkCtr3 ?: 0 ) + 1 // rbn.common#L822
+        if (state.health?.checkCtr3 >= PRESENCE_COUNT_THRESHOLD) { // rbn.common#L823
+            if ((device.currentValue('healthStatus') ?: 'unknown') != 'offline' ) { // rbn.common#L824
+                sendHealthStatusEvent('offline') // rbn.common#L825
+            } // rbn.common#L826
+        } // rbn.common#L827
+        state.health['isHealthCheck'] = false // rbn.common#L828
     } // rbn.common#L829
-    else { // rbn.common#L830
-        logWarn 'deviceHealthCheck is not scheduled!' // rbn.common#L831
-        unschedule('deviceHealthCheck') // rbn.common#L832
-    } // rbn.common#L833
-} // rbn.common#L834
+} // rbn.common#L830
 
-private void unScheduleDeviceHealthCheck() { // rbn.common#L836
-    unschedule('deviceHealthCheck') // rbn.common#L837
-    device.deleteCurrentState('healthStatus') // rbn.common#L838
-    logWarn 'device health check is disabled!' // rbn.common#L839
-} // rbn.common#L840
+private void scheduleDeviceHealthCheck(final int intervalMins, final int healthMethod) { // rbn.common#L832
+    if (healthMethod == 1 || healthMethod == 2)  { // rbn.common#L833
+        String cron = getCron( intervalMins * 60 ) // rbn.common#L834
+        schedule(cron, 'deviceHealthCheck') // rbn.common#L835
+        logDebug "deviceHealthCheck is scheduled every ${intervalMins} minutes" // rbn.common#L836
+    } // rbn.common#L837
+    else { // rbn.common#L838
+        logWarn 'deviceHealthCheck is not scheduled!' // rbn.common#L839
+        unschedule('deviceHealthCheck') // rbn.common#L840
+    } // rbn.common#L841
+} // rbn.common#L842
 
-private void setHealthStatusOnline(Map state) { // rbn.common#L843
-    if (state.health == null) { state.health = [:] } // rbn.common#L844
-    state.health['checkCtr3']  = 0 // rbn.common#L845
-    if (!((device.currentValue('healthStatus') ?: 'unknown') in ['online'])) { // rbn.common#L846
-        sendHealthStatusEvent('online') // rbn.common#L847
-        logInfo 'is now online!' // rbn.common#L848
-    } // rbn.common#L849
-} // rbn.common#L850
+private void unScheduleDeviceHealthCheck() { // rbn.common#L844
+    unschedule('deviceHealthCheck') // rbn.common#L845
+    device.deleteCurrentState('healthStatus') // rbn.common#L846
+    logWarn 'device health check is disabled!' // rbn.common#L847
+} // rbn.common#L848
 
-private void deviceHealthCheck() { // rbn.common#L852
-    checkDriverVersion(state) // rbn.common#L853
-    if (state.health == null) { state.health = [:] } // rbn.common#L854
-    int ctr = state.health['checkCtr3'] ?: 0 // rbn.common#L855
-    if (ctr  >= PRESENCE_COUNT_THRESHOLD) { // rbn.common#L856
-        if ((device.currentValue('healthStatus') ?: 'unknown') != 'offline' ) { // rbn.common#L857
-            logWarn 'not present!' // rbn.common#L858
-            sendHealthStatusEvent('offline') // rbn.common#L859
-        } // rbn.common#L860
-    } // rbn.common#L861
-    else { // rbn.common#L862
-        logDebug "deviceHealthCheck - online (notPresentCounter=${(ctr + 1)})" // rbn.common#L863
-    } // rbn.common#L864
-    state.health['checkCtr3'] = ctr + 1 // rbn.common#L865
+private void setHealthStatusOnline(Map state) { // rbn.common#L851
+    if (state.health == null) { state.health = [:] } // rbn.common#L852
+    state.health['checkCtr3']  = 0 // rbn.common#L853
+    if (!((device.currentValue('healthStatus') ?: 'unknown') in ['online'])) { // rbn.common#L854
+        sendHealthStatusEvent('online') // rbn.common#L855
+        logInfo 'is now online!' // rbn.common#L856
+    } // rbn.common#L857
+} // rbn.common#L858
 
-    if (settings?.healthCheckMethod as int == 2) { // rbn.common#L867
-        state.health['isHealthCheck'] = true // rbn.common#L868
-        ping() // rbn.common#L869
-    } // rbn.common#L870
-} // rbn.common#L871
+private void deviceHealthCheck() { // rbn.common#L860
+    checkDriverVersion(state) // rbn.common#L861
+    if (state.health == null) { state.health = [:] } // rbn.common#L862
+    int ctr = state.health['checkCtr3'] ?: 0 // rbn.common#L863
+    if (ctr  >= PRESENCE_COUNT_THRESHOLD) { // rbn.common#L864
+        if ((device.currentValue('healthStatus') ?: 'unknown') != 'offline' ) { // rbn.common#L865
+            logWarn 'not present!' // rbn.common#L866
+            sendHealthStatusEvent('offline') // rbn.common#L867
+        } // rbn.common#L868
+    } // rbn.common#L869
+    else { // rbn.common#L870
+        logDebug "deviceHealthCheck - online (notPresentCounter=${(ctr + 1)})" // rbn.common#L871
+    } // rbn.common#L872
+    state.health['checkCtr3'] = ctr + 1 // rbn.common#L873
 
-private void sendHealthStatusEvent(final String value) { // rbn.common#L873
-    String descriptionText = "healthStatus changed to ${value}" // rbn.common#L874
-    sendEvent(name: 'healthStatus', value: value, descriptionText: descriptionText, isStateChange: true, type: 'digital') // rbn.common#L875
-    if (value == 'online') { // rbn.common#L876
-        logInfo "${descriptionText}" // rbn.common#L877
+    if (settings?.healthCheckMethod as int == 2) { // rbn.common#L875
+        state.health['isHealthCheck'] = true // rbn.common#L876
+        ping() // rbn.common#L877
     } // rbn.common#L878
-    else { // rbn.common#L879
-        if (settings?.txtEnable) { log.warn "${device.displayName} <b>${descriptionText}</b>" } // rbn.common#L880
-    } // rbn.common#L881
-} // rbn.common#L882
+} // rbn.common#L879
 
-void updated() { // rbn.common#L885
-    logInfo 'updated()...' // rbn.common#L886
-    checkDriverVersion(state) // rbn.common#L887
-    logInfo"driver version ${driverVersionAndTimeStamp()}" // rbn.common#L888
-    unschedule() // rbn.common#L889
+private void sendHealthStatusEvent(final String value) { // rbn.common#L881
+    String descriptionText = "healthStatus changed to ${value}" // rbn.common#L882
+    sendEvent(name: 'healthStatus', value: value, descriptionText: descriptionText, isStateChange: true, type: 'digital') // rbn.common#L883
+    if (value == 'online') { // rbn.common#L884
+        logInfo "${descriptionText}" // rbn.common#L885
+    } // rbn.common#L886
+    else { // rbn.common#L887
+        if (settings?.txtEnable) { log.warn "${device.displayName} <b>${descriptionText}</b>" } // rbn.common#L888
+    } // rbn.common#L889
+} // rbn.common#L890
 
-    if (settings.logEnable) { // rbn.common#L891
-        logTrace(settings.toString()) // rbn.common#L892
-        runIn(86400, 'logsOff') // rbn.common#L893
-    } // rbn.common#L894
-    if (settings.traceEnable) { // rbn.common#L895
-        logTrace(settings.toString()) // rbn.common#L896
-        runIn(1800, 'traceOff') // rbn.common#L897
-    } // rbn.common#L898
+void updated() { // rbn.common#L893
+    logInfo 'updated()...' // rbn.common#L894
+    checkDriverVersion(state) // rbn.common#L895
+    logInfo"driver version ${driverVersionAndTimeStamp()}" // rbn.common#L896
+    unschedule() // rbn.common#L897
 
-    final int healthMethod = (settings.healthCheckMethod as Integer) ?: 0 // rbn.common#L900
-    if (healthMethod == 1 || healthMethod == 2) { // rbn.common#L901
+    if (settings.logEnable) { // rbn.common#L899
+        logTrace(settings.toString()) // rbn.common#L900
+        runIn(86400, 'logsOff') // rbn.common#L901
+    } // rbn.common#L902
+    if (settings.traceEnable) { // rbn.common#L903
+        logTrace(settings.toString()) // rbn.common#L904
+        runIn(1800, 'traceOff') // rbn.common#L905
+    } // rbn.common#L906
 
-        final int interval = (settings.healthCheckInterval as Integer) ?: 0 // rbn.common#L903
-        if (interval > 0) { // rbn.common#L904
+    final int healthMethod = (settings.healthCheckMethod as Integer) ?: 0 // rbn.common#L908
+    if (healthMethod == 1 || healthMethod == 2) { // rbn.common#L909
 
-            log.info "scheduling health check every ${interval} minutes by ${HealthcheckMethodOpts.options[healthMethod]} method" // rbn.common#L906
-            scheduleDeviceHealthCheck(interval, healthMethod) // rbn.common#L907
-        } // rbn.common#L908
-    } // rbn.common#L909
-    else { // rbn.common#L910
-        unScheduleDeviceHealthCheck() // rbn.common#L911
-        log.info 'Health Check is disabled!' // rbn.common#L912
-    } // rbn.common#L913
-    if (this.respondsTo('customUpdated')) { // rbn.common#L914
-        customUpdated() // rbn.common#L915
-    } // rbn.common#L916
+        final int interval = (settings.healthCheckInterval as Integer) ?: 0 // rbn.common#L911
+        if (interval > 0) { // rbn.common#L912
 
-    sendInfoEvent('updated') // rbn.common#L918
-} // rbn.common#L919
+            log.info "scheduling health check every ${interval} minutes by ${HealthcheckMethodOpts.options[healthMethod]} method" // rbn.common#L914
+            scheduleDeviceHealthCheck(interval, healthMethod) // rbn.common#L915
+        } // rbn.common#L916
+    } // rbn.common#L917
+    else { // rbn.common#L918
+        unScheduleDeviceHealthCheck() // rbn.common#L919
+        log.info 'Health Check is disabled!' // rbn.common#L920
+    } // rbn.common#L921
+    if (this.respondsTo('customUpdated')) { // rbn.common#L922
+        customUpdated() // rbn.common#L923
+    } // rbn.common#L924
 
-private void logsOff() { // rbn.common#L921
-    logInfo 'debug logging disabled...' // rbn.common#L922
-    device.updateSetting('logEnable', [value: 'false', type: 'bool']) // rbn.common#L923
-} // rbn.common#L924
-private void traceOff() { // rbn.common#L925
-    logInfo 'trace logging disabled...' // rbn.common#L926
-    device.updateSetting('traceEnable', [value: 'false', type: 'bool']) // rbn.common#L927
-} // rbn.common#L928
+    sendInfoEvent('updated') // rbn.common#L926
+} // rbn.common#L927
 
-public void deviceUtilities(String command = null) { // rbn.common#L931
-    logInfo "deviceUtilities(${command})..." // rbn.common#L932
-    if (command == null || !(command in (ConfigureOpts.keySet() as List))) { // rbn.common#L933
-        configureHelp(command) // rbn.common#L934
-        return // rbn.common#L935
-    } // rbn.common#L936
+private void logsOff() { // rbn.common#L929
+    logInfo 'debug logging disabled...' // rbn.common#L930
+    device.updateSetting('logEnable', [value: 'false', type: 'bool']) // rbn.common#L931
+} // rbn.common#L932
+private void traceOff() { // rbn.common#L933
+    logInfo 'trace logging disabled...' // rbn.common#L934
+    device.updateSetting('traceEnable', [value: 'false', type: 'bool']) // rbn.common#L935
+} // rbn.common#L936
 
-    String func // rbn.common#L938
-    try { // rbn.common#L939
-        func = ConfigureOpts[command]?.function // rbn.common#L940
-        "$func"() // rbn.common#L941
-    } // rbn.common#L942
-    catch (e) { // rbn.common#L943
-        logWarn "Exception ${e} caught while processing <b>$func</b>(<b>$value</b>)" // rbn.common#L944
-        return // rbn.common#L945
-    } // rbn.common#L946
-    logInfo "executed '${func}'" // rbn.common#L947
-} // rbn.common#L948
+public void deviceUtilities(String command = null) { // rbn.common#L939
+    logInfo "deviceUtilities(${command})..." // rbn.common#L940
+    if (command == null || !(command in (ConfigureOpts.keySet() as List))) { // rbn.common#L941
+        configureHelp(command) // rbn.common#L942
+        return // rbn.common#L943
+    } // rbn.common#L944
 
-void configureHelp(final String val = null) { // rbn.common#L951
-    logInfo "select one of the commands from the list: ${ConfigureOpts.keySet() as List}" // rbn.common#L952
-    sendInfoEvent('Please select a command from the drop-down list') // rbn.common#L953
-} // rbn.common#L954
+    String func // rbn.common#L946
+    try { // rbn.common#L947
+        func = ConfigureOpts[command]?.function // rbn.common#L948
+        "$func"() // rbn.common#L949
+    } // rbn.common#L950
+    catch (e) { // rbn.common#L951
+        logWarn "Exception ${e} caught while processing <b>$func</b>(<b>$value</b>)" // rbn.common#L952
+        return // rbn.common#L953
+    } // rbn.common#L954
+    logInfo "executed '${func}'" // rbn.common#L955
+} // rbn.common#L956
 
-public void loadAllDefaults() { // rbn.common#L956
-    logDebug 'loadAllDefaults() !!!' // rbn.common#L957
-    deleteAllSettings() // rbn.common#L958
-    deleteAllCurrentStates() // rbn.common#L959
-    deleteAllScheduledJobs() // rbn.common#L960
-    deleteAllStates() // rbn.common#L961
-    deleteAllChildDevices() // rbn.common#L962
+void configureHelp(final String val = null) { // rbn.common#L959
+    logInfo "select one of the commands from the list: ${ConfigureOpts.keySet() as List}" // rbn.common#L960
+    sendInfoEvent('Please select a command from the drop-down list') // rbn.common#L961
+} // rbn.common#L962
 
-    initialize() // rbn.common#L964
-    configureNow() // rbn.common#L965
-    updated() // rbn.common#L966
-    sendInfoEvent('All Defaults Loaded! F5 to refresh') // rbn.common#L967
-} // rbn.common#L968
+public void loadAllDefaults() { // rbn.common#L964
+    logDebug 'loadAllDefaults() !!!' // rbn.common#L965
+    deleteAllSettings() // rbn.common#L966
+    deleteAllCurrentStates() // rbn.common#L967
+    deleteAllScheduledJobs() // rbn.common#L968
+    deleteAllStates() // rbn.common#L969
+    deleteAllChildDevices() // rbn.common#L970
 
-private void configureNow() { // rbn.common#L970
-    configure() // rbn.common#L971
-} // rbn.common#L972
+    initialize() // rbn.common#L972
+    configureNow() // rbn.common#L973
+    updated() // rbn.common#L974
+    sendInfoEvent('All Defaults Loaded! F5 to refresh') // rbn.common#L975
+} // rbn.common#L976
 
-void configure() { // rbn.common#L979
-    List<String> cmds = [] // rbn.common#L980
-    if (state.stats == null) { state.stats = [:] } ; state.stats.cfgCtr = (state.stats.cfgCtr ?: 0) + 1 // rbn.common#L981
-    logInfo "configure()... cfgCtr=${state.stats.cfgCtr}" // rbn.common#L982
-    logDebug "configure(): settings: $settings" // rbn.common#L983
-    aqaraBlackMagic() // rbn.common#L984
-    List<String> initCmds = initializeDevice() // rbn.common#L985
-    if (initCmds != null && !initCmds.isEmpty()) { cmds += initCmds } // rbn.common#L986
-    List<String> cfgCmds = configureDevice() // rbn.common#L987
-    if (cfgCmds != null && !cfgCmds.isEmpty()) { cmds += cfgCmds } // rbn.common#L988
-    if (cmds != null && !cmds.isEmpty()) { // rbn.common#L989
-        sendZigbeeCommands(cmds) // rbn.common#L990
-        logDebug "configure(): sent cmds = ${cmds}" // rbn.common#L991
-        sendInfoEvent('sent device configuration') // rbn.common#L992
-    } // rbn.common#L993
-    else { // rbn.common#L994
-        logDebug "configure(): no commands defined for device type ${DEVICE_TYPE}" // rbn.common#L995
-    } // rbn.common#L996
-} // rbn.common#L997
+private void configureNow() { // rbn.common#L978
+    configure() // rbn.common#L979
+} // rbn.common#L980
 
-void installed() { // rbn.common#L1000
-    if (state.stats == null) { state.stats = [:] } ; state.stats.instCtr = (state.stats.instCtr ?: 0) + 1 // rbn.common#L1001
-    logInfo "installed()... instCtr=${state.stats.instCtr}" // rbn.common#L1002
+void configure() { // rbn.common#L987
+    List<String> cmds = [] // rbn.common#L988
+    if (state.stats == null) { state.stats = [:] } ; state.stats.cfgCtr = (state.stats.cfgCtr ?: 0) + 1 // rbn.common#L989
+    logInfo "configure()... cfgCtr=${state.stats.cfgCtr}" // rbn.common#L990
+    logDebug "configure(): settings: $settings" // rbn.common#L991
+    aqaraBlackMagic() // rbn.common#L992
+    List<String> initCmds = initializeDevice() // rbn.common#L993
+    if (initCmds != null && !initCmds.isEmpty()) { cmds += initCmds } // rbn.common#L994
+    List<String> cfgCmds = configureDevice() // rbn.common#L995
+    if (cfgCmds != null && !cfgCmds.isEmpty()) { cmds += cfgCmds } // rbn.common#L996
+    if (cmds != null && !cmds.isEmpty()) { // rbn.common#L997
+        sendZigbeeCommands(cmds) // rbn.common#L998
+        logDebug "configure(): sent cmds = ${cmds}" // rbn.common#L999
+        sendInfoEvent('sent device configuration') // rbn.common#L1000
+    } // rbn.common#L1001
+    else { // rbn.common#L1002
+        logDebug "configure(): no commands defined for device type ${DEVICE_TYPE}" // rbn.common#L1003
+    } // rbn.common#L1004
+} // rbn.common#L1005
 
-    sendEvent(name: 'healthStatus', value: 'unknown', descriptionText: 'device was installed', type: 'digital') // rbn.common#L1004
-    sendEvent(name: 'powerSource',  value: 'unknown', descriptionText: 'device was installed', type: 'digital') // rbn.common#L1005
-    sendInfoEvent('installed') // rbn.common#L1006
-    runIn(3, 'updated') // rbn.common#L1007
-    runIn(5, 'queryPowerSource') // rbn.common#L1008
-} // rbn.common#L1009
+void installed() { // rbn.common#L1008
+    if (state.stats == null) { state.stats = [:] } ; state.stats.instCtr = (state.stats.instCtr ?: 0) + 1 // rbn.common#L1009
+    logInfo "installed()... instCtr=${state.stats.instCtr}" // rbn.common#L1010
 
-private void queryPowerSource() { // rbn.common#L1011
-    sendZigbeeCommands(zigbee.readAttribute(zigbee.BASIC_CLUSTER, 0x0007, [:], 0)) // rbn.common#L1012
-} // rbn.common#L1013
+    sendEvent(name: 'healthStatus', value: 'unknown', descriptionText: 'device was installed', type: 'digital') // rbn.common#L1012
+    sendEvent(name: 'powerSource',  value: 'unknown', descriptionText: 'device was installed', type: 'digital') // rbn.common#L1013
+    sendInfoEvent('installed') // rbn.common#L1014
+    runIn(3, 'updated') // rbn.common#L1015
+    runIn(5, 'queryPowerSource') // rbn.common#L1016
+} // rbn.common#L1017
 
-private void initialize() { // rbn.common#L1016
-    if (state.stats == null) { state.stats = [:] } ; state.stats.initCtr = (state.stats.initCtr ?: 0) + 1 // rbn.common#L1017
-    logDebug "initialize()... initCtr=${state.stats.initCtr}" // rbn.common#L1018
-    if (device.getDataValue('powerSource') == null) { // rbn.common#L1019
-        logDebug "initializing device powerSource 'unknown'" // rbn.common#L1020
-        sendEvent(name: 'powerSource', value: 'unknown', type: 'digital') // rbn.common#L1021
-    } // rbn.common#L1022
-    if (this.respondsTo('customInitialize')) { customInitialize() } // rbn.common#L1023
-    initializeVars(fullInit = true) // rbn.common#L1024
-    updateAqaraVersion() // rbn.common#L1025
-} // rbn.common#L1026
+private void queryPowerSource() { // rbn.common#L1019
+    sendZigbeeCommands(zigbee.readAttribute(zigbee.BASIC_CLUSTER, 0x0007, [:], 0)) // rbn.common#L1020
+} // rbn.common#L1021
 
-static Integer safeToInt(Object val, Integer defaultVal=0) { // rbn.common#L1034
-    return "${val}"?.isInteger() ? "${val}".toInteger() : defaultVal // rbn.common#L1035
-} // rbn.common#L1036
+private void initialize() { // rbn.common#L1024
+    if (state.stats == null) { state.stats = [:] } ; state.stats.initCtr = (state.stats.initCtr ?: 0) + 1 // rbn.common#L1025
+    logDebug "initialize()... initCtr=${state.stats.initCtr}" // rbn.common#L1026
+    if (device.getDataValue('powerSource') == null) { // rbn.common#L1027
+        logDebug "initializing device powerSource 'unknown'" // rbn.common#L1028
+        sendEvent(name: 'powerSource', value: 'unknown', type: 'digital') // rbn.common#L1029
+    } // rbn.common#L1030
+    if (this.respondsTo('customInitialize')) { customInitialize() } // rbn.common#L1031
+    initializeVars(fullInit = true) // rbn.common#L1032
+    updateAqaraVersion() // rbn.common#L1033
+} // rbn.common#L1034
 
-static Double safeToDouble(Object val, Double defaultVal=0.0) { // rbn.common#L1038
-    return "${val}"?.isDouble() ? "${val}".toDouble() : defaultVal // rbn.common#L1039
-} // rbn.common#L1040
-
-static BigDecimal safeToBigDecimal(Object val, BigDecimal defaultVal=0.0) { // rbn.common#L1042
-    return "${val}"?.isBigDecimal() ? "${val}".toBigDecimal() : defaultVal // rbn.common#L1043
+static Integer safeToInt(Object val, Integer defaultVal=0) { // rbn.common#L1042
+    return "${val}"?.isInteger() ? "${val}".toInteger() : defaultVal // rbn.common#L1043
 } // rbn.common#L1044
 
-public void sendZigbeeCommands(List<String> cmd) { // rbn.common#L1046
-    if (cmd == null || cmd.isEmpty()) { // rbn.common#L1047
-        logWarn "sendZigbeeCommands: list is empty! cmd=${cmd}" // rbn.common#L1048
-        return // rbn.common#L1049
-    } // rbn.common#L1050
-    hubitat.device.HubMultiAction allActions = new hubitat.device.HubMultiAction() // rbn.common#L1051
-    cmd.each { // rbn.common#L1052
-        if (it == null || it.isEmpty() || it == 'null') { // rbn.common#L1053
-            logWarn "sendZigbeeCommands it: no commands to send! it=${it} (cmd=${cmd})" // rbn.common#L1054
-            return // rbn.common#L1055
-        } // rbn.common#L1056
-        allActions.add(new hubitat.device.HubAction(it, hubitat.device.Protocol.ZIGBEE)) // rbn.common#L1057
-        if (state.stats != null) { state.stats['txCtr'] = (state.stats['txCtr'] ?: 0) + 1 } else { state.stats = [:] } // rbn.common#L1058
-    } // rbn.common#L1059
-    if (state.lastTx != null) { state.lastTx['cmdTime'] = now() } else { state.lastTx = [:] } // rbn.common#L1060
-    sendHubCommand(allActions) // rbn.common#L1061
-    logDebug "sendZigbeeCommands: sent cmd=${cmd}" // rbn.common#L1062
-} // rbn.common#L1063
+static Double safeToDouble(Object val, Double defaultVal=0.0) { // rbn.common#L1046
+    return "${val}"?.isDouble() ? "${val}".toDouble() : defaultVal // rbn.common#L1047
+} // rbn.common#L1048
 
-private String driverVersionAndTimeStamp() { version() + ' ' + timeStamp() + ((_DEBUG) ? ' (debug version!) ' : ' ') + "(${device.getDataValue('model')} ${device.getDataValue('manufacturer')}) (${getModel()} ${location.hub.firmwareVersionString})" } // rbn.common#L1065
+static BigDecimal safeToBigDecimal(Object val, BigDecimal defaultVal=0.0) { // rbn.common#L1050
+    return "${val}"?.isBigDecimal() ? "${val}".toBigDecimal() : defaultVal // rbn.common#L1051
+} // rbn.common#L1052
 
-private String getDeviceInfo() { // rbn.common#L1067
-    return "model=${device.getDataValue('model')} manufacturer=${device.getDataValue('manufacturer')} destinationEP=${state.destinationEP ?: UNKNOWN} <b>deviceProfile=${state.deviceProfile ?: UNKNOWN}</b>" // rbn.common#L1068
-} // rbn.common#L1069
+public void sendZigbeeCommands(List<String> cmd) { // rbn.common#L1054
+    if (cmd == null || cmd.isEmpty()) { // rbn.common#L1055
+        logWarn "sendZigbeeCommands: list is empty! cmd=${cmd}" // rbn.common#L1056
+        return // rbn.common#L1057
+    } // rbn.common#L1058
+    hubitat.device.HubMultiAction allActions = new hubitat.device.HubMultiAction() // rbn.common#L1059
+    cmd.each { // rbn.common#L1060
+        if (it == null || it.isEmpty() || it == 'null') { // rbn.common#L1061
+            logWarn "sendZigbeeCommands it: no commands to send! it=${it} (cmd=${cmd})" // rbn.common#L1062
+            return // rbn.common#L1063
+        } // rbn.common#L1064
+        allActions.add(new hubitat.device.HubAction(it, hubitat.device.Protocol.ZIGBEE)) // rbn.common#L1065
+        if (state.stats != null) { state.stats['txCtr'] = (state.stats['txCtr'] ?: 0) + 1 } else { state.stats = [:] } // rbn.common#L1066
+    } // rbn.common#L1067
+    if (state.lastTx != null) { state.lastTx['cmdTime'] = now() } else { state.lastTx = [:] } // rbn.common#L1068
+    sendHubCommand(allActions) // rbn.common#L1069
+    logDebug "sendZigbeeCommands: sent cmd=${cmd}" // rbn.common#L1070
+} // rbn.common#L1071
 
-public String getDestinationEP() { // rbn.common#L1071
-    return state.destinationEP ?: device.endpointId ?: '01' // rbn.common#L1072
-} // rbn.common#L1073
+private String driverVersionAndTimeStamp() { version() + ' ' + timeStamp() + ((_DEBUG) ? ' (debug version!) ' : ' ') + "(${device.getDataValue('model')} ${device.getDataValue('manufacturer')}) (${getModel()} ${location.hub.firmwareVersionString})" } // rbn.common#L1073
 
-public void checkDriverVersion(final Map stateCopy) { // rbn.common#L1076
-    if (stateCopy.driverVersion == null || driverVersionAndTimeStamp() != stateCopy.driverVersion) { // rbn.common#L1077
-        logDebug "checkDriverVersion: updating the settings from the current driver version ${stateCopy.driverVersion} to the new version ${driverVersionAndTimeStamp()}" // rbn.common#L1078
-        sendInfoEvent("Updated to version ${driverVersionAndTimeStamp()} from version ${stateCopy.driverVersion ?: 'unknown'}") // rbn.common#L1079
-        state.driverVersion = driverVersionAndTimeStamp() // rbn.common#L1080
-        initializeVars(false) // rbn.common#L1081
-        updateAqaraVersion() // rbn.common#L1082
-        if (this.respondsTo('customcheckDriverVersion')) { customcheckDriverVersion(stateCopy) } // rbn.common#L1083
-    } // rbn.common#L1084
-    if (state.states == null) { state.states = [:] } ; if (state.lastRx == null) { state.lastRx = [:] } ; if (state.lastTx == null) { state.lastTx = [:] } ; if (state.stats  == null) { state.stats =  [:] } // rbn.common#L1085
-} // rbn.common#L1086
+private String getDeviceInfo() { // rbn.common#L1075
+    return "model=${device.getDataValue('model')} manufacturer=${device.getDataValue('manufacturer')} destinationEP=${state.destinationEP ?: UNKNOWN} <b>deviceProfile=${state.deviceProfile ?: UNKNOWN}</b>" // rbn.common#L1076
+} // rbn.common#L1077
 
-String getModel() { // rbn.common#L1089
-    try { // rbn.common#L1090
+public String getDestinationEP() { // rbn.common#L1079
+    return state.destinationEP ?: device.endpointId ?: '01' // rbn.common#L1080
+} // rbn.common#L1081
 
-        String model = getHubVersion() // rbn.common#L1092
-    } catch (ignore) { // rbn.common#L1093
-        try { // rbn.common#L1094
-            httpGet("http://${location.hub.localIP}:8080/api/hubitat.xml") { res -> // rbn.common#L1095
-                model = res.data.device.modelName // rbn.common#L1096
-                return model // rbn.common#L1097
-            } // rbn.common#L1098
-        } catch (ignore_again) { // rbn.common#L1099
-            return '' // rbn.common#L1100
-        } // rbn.common#L1101
-    } // rbn.common#L1102
-} // rbn.common#L1103
+public void checkDriverVersion(final Map stateCopy) { // rbn.common#L1084
+    if (stateCopy.driverVersion == null || driverVersionAndTimeStamp() != stateCopy.driverVersion) { // rbn.common#L1085
+        logDebug "checkDriverVersion: updating the settings from the current driver version ${stateCopy.driverVersion} to the new version ${driverVersionAndTimeStamp()}" // rbn.common#L1086
+        sendInfoEvent("Updated to version ${driverVersionAndTimeStamp()} from version ${stateCopy.driverVersion ?: 'unknown'}") // rbn.common#L1087
+        state.driverVersion = driverVersionAndTimeStamp() // rbn.common#L1088
+        initializeVars(false) // rbn.common#L1089
+        updateAqaraVersion() // rbn.common#L1090
+        if (this.respondsTo('customcheckDriverVersion')) { customcheckDriverVersion(stateCopy) } // rbn.common#L1091
+    } // rbn.common#L1092
+    if (state.states == null) { state.states = [:] } ; if (state.lastRx == null) { state.lastRx = [:] } ; if (state.lastTx == null) { state.lastTx = [:] } ; if (state.stats  == null) { state.stats =  [:] } // rbn.common#L1093
+} // rbn.common#L1094
 
-boolean isCompatible(Integer minLevel) { // rbn.common#L1106
-    String model = getModel() // rbn.common#L1107
-    String[] tokens = model.split('-') // rbn.common#L1108
-    String revision = tokens.last() // rbn.common#L1109
-    return (Integer.parseInt(revision) >= minLevel) // rbn.common#L1110
+String getModel() { // rbn.common#L1097
+    try { // rbn.common#L1098
+
+        String model = getHubVersion() // rbn.common#L1100
+    } catch (ignore) { // rbn.common#L1101
+        try { // rbn.common#L1102
+            httpGet("http://${location.hub.localIP}:8080/api/hubitat.xml") { res -> // rbn.common#L1103
+                model = res.data.device.modelName // rbn.common#L1104
+                return model // rbn.common#L1105
+            } // rbn.common#L1106
+        } catch (ignore_again) { // rbn.common#L1107
+            return '' // rbn.common#L1108
+        } // rbn.common#L1109
+    } // rbn.common#L1110
 } // rbn.common#L1111
 
-void deleteAllStatesAndJobs() { // rbn.common#L1113
-    state.clear() // rbn.common#L1114
-    unschedule() // rbn.common#L1115
-    device.deleteCurrentState('*') // rbn.common#L1116
-    device.deleteCurrentState('') // rbn.common#L1117
+boolean isCompatible(Integer minLevel) { // rbn.common#L1114
+    String model = getModel() // rbn.common#L1115
+    String[] tokens = model.split('-') // rbn.common#L1116
+    String revision = tokens.last() // rbn.common#L1117
+    return (Integer.parseInt(revision) >= minLevel) // rbn.common#L1118
+} // rbn.common#L1119
 
-    log.info "${device.displayName} jobs and states cleared. HE hub is ${getHubVersion()}, version is ${location.hub.firmwareVersionString}" // rbn.common#L1119
-} // rbn.common#L1120
+void deleteAllStatesAndJobs() { // rbn.common#L1121
+    state.clear() // rbn.common#L1122
+    unschedule() // rbn.common#L1123
+    device.deleteCurrentState('*') // rbn.common#L1124
+    device.deleteCurrentState('') // rbn.common#L1125
 
-void resetStatistics() { // rbn.common#L1122
-    runIn(1, 'resetStats') // rbn.common#L1123
-    sendInfoEvent('Statistics are reset. Refresh the web page') // rbn.common#L1124
-} // rbn.common#L1125
+    log.info "${device.displayName} jobs and states cleared. HE hub is ${getHubVersion()}, version is ${location.hub.firmwareVersionString}" // rbn.common#L1127
+} // rbn.common#L1128
 
-void resetStats() { // rbn.common#L1128
-    logDebug 'resetStats...' // rbn.common#L1129
-    state.stats = [:] ; state.states = [:] ; state.lastRx = [:] ; state.lastTx = [:] ; state.health = [:] // rbn.common#L1130
-    if (this.respondsTo('groupsLibVersion')) { state.zigbeeGroups = [:] } // rbn.common#L1131
-    state.stats.rxCtr = 0 ; state.stats.txCtr = 0 // rbn.common#L1132
-    state.states['isDigital'] = false ; state.states['isRefresh'] = false ; state.states['isPing'] = false // rbn.common#L1133
-    state.health['offlineCtr'] = 0 ; state.health['checkCtr3'] = 0 // rbn.common#L1134
-    if (this.respondsTo('customResetStats')) { customResetStats() } // rbn.common#L1135
-    logInfo 'statistics reset!' // rbn.common#L1136
-} // rbn.common#L1137
+void resetStatistics() { // rbn.common#L1130
+    runIn(1, 'resetStats') // rbn.common#L1131
+    sendInfoEvent('Statistics are reset. Refresh the web page') // rbn.common#L1132
+} // rbn.common#L1133
 
-void initializeVars( boolean fullInit = false ) { // rbn.common#L1139
-    logDebug "InitializeVars()... fullInit = ${fullInit}" // rbn.common#L1140
-    if (fullInit == true ) { // rbn.common#L1141
-        state.clear() // rbn.common#L1142
-        unschedule() // rbn.common#L1143
-        resetStats() // rbn.common#L1144
-        if (this.respondsTo('setDeviceNameAndProfile')) { setDeviceNameAndProfile() } // rbn.common#L1145
+void resetStats() { // rbn.common#L1136
+    logDebug 'resetStats...' // rbn.common#L1137
+    state.stats = [:] ; state.states = [:] ; state.lastRx = [:] ; state.lastTx = [:] ; state.health = [:] // rbn.common#L1138
+    if (this.respondsTo('groupsLibVersion')) { state.zigbeeGroups = [:] } // rbn.common#L1139
+    state.stats.rxCtr = 0 ; state.stats.txCtr = 0 // rbn.common#L1140
+    state.states['isDigital'] = false ; state.states['isRefresh'] = false ; state.states['isPing'] = false // rbn.common#L1141
+    state.health['offlineCtr'] = 0 ; state.health['checkCtr3'] = 0 // rbn.common#L1142
+    if (this.respondsTo('customResetStats')) { customResetStats() } // rbn.common#L1143
+    logInfo 'statistics reset!' // rbn.common#L1144
+} // rbn.common#L1145
 
-        logInfo 'all states and scheduled jobs cleared!' // rbn.common#L1147
-        state.driverVersion = driverVersionAndTimeStamp() // rbn.common#L1148
-        logInfo "DEVICE_TYPE = ${DEVICE_TYPE}" // rbn.common#L1149
-        state.deviceType = DEVICE_TYPE // rbn.common#L1150
-        sendInfoEvent('Initialized') // rbn.common#L1151
-    } // rbn.common#L1152
+void initializeVars( boolean fullInit = false ) { // rbn.common#L1147
+    logDebug "InitializeVars()... fullInit = ${fullInit}" // rbn.common#L1148
+    if (fullInit == true ) { // rbn.common#L1149
+        state.clear() // rbn.common#L1150
+        unschedule() // rbn.common#L1151
+        resetStats() // rbn.common#L1152
+        if (this.respondsTo('setDeviceNameAndProfile')) { setDeviceNameAndProfile() } // rbn.common#L1153
 
-    if (state.stats == null)  { state.stats  = [:] } // rbn.common#L1154
-    if (state.states == null) { state.states = [:] } // rbn.common#L1155
-    if (state.lastRx == null) { state.lastRx = [:] } // rbn.common#L1156
-    if (state.lastTx == null) { state.lastTx = [:] } // rbn.common#L1157
-    if (state.health == null) { state.health = [:] } // rbn.common#L1158
+        logInfo 'all states and scheduled jobs cleared!' // rbn.common#L1155
+        state.driverVersion = driverVersionAndTimeStamp() // rbn.common#L1156
+        logInfo "DEVICE_TYPE = ${DEVICE_TYPE}" // rbn.common#L1157
+        state.deviceType = DEVICE_TYPE // rbn.common#L1158
+        sendInfoEvent('Initialized') // rbn.common#L1159
+    } // rbn.common#L1160
 
-    if (fullInit || settings?.txtEnable == null) { device.updateSetting('txtEnable', true) } // rbn.common#L1160
-    if (fullInit || settings?.logEnable == null) { device.updateSetting('logEnable', DEFAULT_DEBUG_LOGGING ?: false) } // rbn.common#L1161
-    if (fullInit || settings?.traceEnable == null) { device.updateSetting('traceEnable', false) } // rbn.common#L1162
-    if (fullInit || settings?.advancedOptions == null) { device.updateSetting('advancedOptions', [value:false, type:'bool']) } // rbn.common#L1163
-    if (fullInit || settings?.healthCheckMethod == null) { device.updateSetting('healthCheckMethod', [value: HealthcheckMethodOpts.defaultValue.toString(), type: 'enum']) } // rbn.common#L1164
-    if (fullInit || settings?.healthCheckInterval == null) { device.updateSetting('healthCheckInterval', [value: HealthcheckIntervalOpts.defaultValue.toString(), type: 'enum']) } // rbn.common#L1165
-    if (fullInit || settings?.ignoreDuplicatedZigbeeMessages == null) { device.updateSetting('ignoreDuplicatedZigbeeMessages', false) } // rbn.common#L1166
-    if (fullInit || settings?.voltageToPercent == null) { device.updateSetting('voltageToPercent', false) } // rbn.common#L1167
+    if (state.stats == null)  { state.stats  = [:] } // rbn.common#L1162
+    if (state.states == null) { state.states = [:] } // rbn.common#L1163
+    if (state.lastRx == null) { state.lastRx = [:] } // rbn.common#L1164
+    if (state.lastTx == null) { state.lastTx = [:] } // rbn.common#L1165
+    if (state.health == null) { state.health = [:] } // rbn.common#L1166
 
-    if (device.currentValue('healthStatus') == null) { sendHealthStatusEvent('unknown') } // rbn.common#L1169
+    if (fullInit || settings?.txtEnable == null) { device.updateSetting('txtEnable', true) } // rbn.common#L1168
+    if (fullInit || settings?.logEnable == null) { device.updateSetting('logEnable', DEFAULT_DEBUG_LOGGING ?: false) } // rbn.common#L1169
+    if (fullInit || settings?.traceEnable == null) { device.updateSetting('traceEnable', false) } // rbn.common#L1170
+    if (fullInit || settings?.advancedOptions == null) { device.updateSetting('advancedOptions', [value:false, type:'bool']) } // rbn.common#L1171
+    if (fullInit || settings?.healthCheckMethod == null) { device.updateSetting('healthCheckMethod', [value: HealthcheckMethodOpts.defaultValue.toString(), type: 'enum']) } // rbn.common#L1172
+    if (fullInit || settings?.healthCheckInterval == null) { device.updateSetting('healthCheckInterval', [value: HealthcheckIntervalOpts.defaultValue.toString(), type: 'enum']) } // rbn.common#L1173
+    if (fullInit || settings?.ignoreDuplicatedZigbeeMessages == null) { device.updateSetting('ignoreDuplicatedZigbeeMessages', false) } // rbn.common#L1174
+    if (fullInit || settings?.voltageToPercent == null) { device.updateSetting('voltageToPercent', false) } // rbn.common#L1175
 
-    executeCustomHandler('batteryInitializeVars', fullInit) // rbn.common#L1172
-    executeCustomHandler('motionInitializeVars', fullInit) // rbn.common#L1173
-    executeCustomHandler('groupsInitializeVars', fullInit) // rbn.common#L1174
-    executeCustomHandler('illuminanceInitializeVars', fullInit) // rbn.common#L1175
-    executeCustomHandler('onOfInitializeVars', fullInit) // rbn.common#L1176
-    executeCustomHandler('energyInitializeVars', fullInit) // rbn.common#L1177
+    if (device.currentValue('healthStatus') == null) { sendHealthStatusEvent('unknown') } // rbn.common#L1177
 
-    executeCustomHandler('deviceProfileInitializeVars', fullInit) // rbn.common#L1179
-    executeCustomHandler('initEventsDeviceProfile', fullInit) // rbn.common#L1180
+    executeCustomHandler('batteryInitializeVars', fullInit) // rbn.common#L1180
+    executeCustomHandler('motionInitializeVars', fullInit) // rbn.common#L1181
+    executeCustomHandler('groupsInitializeVars', fullInit) // rbn.common#L1182
+    executeCustomHandler('illuminanceInitializeVars', fullInit) // rbn.common#L1183
+    executeCustomHandler('onOfInitializeVars', fullInit) // rbn.common#L1184
+    executeCustomHandler('energyInitializeVars', fullInit) // rbn.common#L1185
 
-    executeCustomHandler('customInitializeVars', fullInit) // rbn.common#L1183
-    executeCustomHandler('customCreateChildDevices', fullInit) // rbn.common#L1184
-    executeCustomHandler('customInitEvents', fullInit) // rbn.common#L1185
+    executeCustomHandler('deviceProfileInitializeVars', fullInit) // rbn.common#L1187
+    executeCustomHandler('initEventsDeviceProfile', fullInit) // rbn.common#L1188
 
-    final String mm = device.getDataValue('model') // rbn.common#L1187
-    if (mm != null) { logTrace " model = ${mm}" } // rbn.common#L1188
-    else { logWarn ' Model not found, please re-pair the device!' } // rbn.common#L1189
-    final String ep = device.getEndpointId() // rbn.common#L1190
-    if ( ep  != null) { // rbn.common#L1191
+    executeCustomHandler('customInitializeVars', fullInit) // rbn.common#L1191
+    executeCustomHandler('customCreateChildDevices', fullInit) // rbn.common#L1192
+    executeCustomHandler('customInitEvents', fullInit) // rbn.common#L1193
 
-        logTrace " destinationEP = ${ep}" // rbn.common#L1193
-    } // rbn.common#L1194
-    else { // rbn.common#L1195
-        logWarn ' Destination End Point not found, please re-pair the device!' // rbn.common#L1196
+    final String mm = device.getDataValue('model') // rbn.common#L1195
+    if (mm != null) { logTrace " model = ${mm}" } // rbn.common#L1196
+    else { logWarn ' Model not found, please re-pair the device!' } // rbn.common#L1197
+    final String ep = device.getEndpointId() // rbn.common#L1198
+    if ( ep  != null) { // rbn.common#L1199
 
-    } // rbn.common#L1198
-} // rbn.common#L1199
+        logTrace " destinationEP = ${ep}" // rbn.common#L1201
+    } // rbn.common#L1202
+    else { // rbn.common#L1203
+        logWarn ' Destination End Point not found, please re-pair the device!' // rbn.common#L1204
 
-void setDestinationEP() { // rbn.common#L1202
-    String ep = device.getEndpointId() // rbn.common#L1203
-    if (ep != null && ep != 'F2') { state.destinationEP = ep ; logDebug "setDestinationEP() destinationEP = ${state.destinationEP}" } // rbn.common#L1204
-    else { logWarn "setDestinationEP() Destination End Point not found or invalid(${ep}), activating the F2 bug patch!" ; state.destinationEP = '01' } // rbn.common#L1205
-} // rbn.common#L1206
+    } // rbn.common#L1206
+} // rbn.common#L1207
 
-void logDebug(final String msg) { if (settings?.logEnable)   { log.debug "${device.displayName} " + msg } } // rbn.common#L1208
-void logInfo(final String msg)  { if (settings?.txtEnable)   { log.info  "${device.displayName} " + msg } } // rbn.common#L1209
-void logWarn(final String msg)  { if (settings?.logEnable)   { log.warn  "${device.displayName} " + msg } } // rbn.common#L1210
-void logTrace(final String msg) { if (settings?.traceEnable) { log.trace "${device.displayName} " + msg } } // rbn.common#L1211
-void logError(final String msg) { if (settings?.txtEnable)   { log.error "${device.displayName} " + msg } } // rbn.common#L1212
+void setDestinationEP() { // rbn.common#L1210
+    String ep = device.getEndpointId() // rbn.common#L1211
+    if (ep != null && ep != 'F2') { state.destinationEP = ep ; logDebug "setDestinationEP() destinationEP = ${state.destinationEP}" } // rbn.common#L1212
+    else { logWarn "setDestinationEP() Destination End Point not found or invalid(${ep}), activating the F2 bug patch!" ; state.destinationEP = '01' } // rbn.common#L1213
+} // rbn.common#L1214
 
-void getAllProperties() { // rbn.common#L1215
-    log.trace 'Properties:' ; device.properties.each { it -> log.debug it } // rbn.common#L1216
-    log.trace 'Settings:' ;  settings.each { it -> log.debug "${it.key} =  ${it.value}" } // rbn.common#L1217
-} // rbn.common#L1218
+void logDebug(final String msg) { if (settings?.logEnable)   { log.debug "${device.displayName} " + msg } } // rbn.common#L1216
+void logInfo(final String msg)  { if (settings?.txtEnable)   { log.info  "${device.displayName} " + msg } } // rbn.common#L1217
+void logWarn(final String msg)  { if (settings?.logEnable)   { log.warn  "${device.displayName} " + msg } } // rbn.common#L1218
+void logTrace(final String msg) { if (settings?.traceEnable) { log.trace "${device.displayName} " + msg } } // rbn.common#L1219
+void logError(final String msg) { if (settings?.txtEnable)   { log.error "${device.displayName} " + msg } } // rbn.common#L1220
 
-void deleteAllSettings() { // rbn.common#L1221
-    String preferencesDeleted = '' // rbn.common#L1222
-    settings.each { it -> preferencesDeleted += "${it.key} (${it.value}), " ; device.removeSetting("${it.key}") } // rbn.common#L1223
-    logDebug "Deleted settings: ${preferencesDeleted}" // rbn.common#L1224
-    logInfo  'All settings (preferences) DELETED' // rbn.common#L1225
+void getAllProperties() { // rbn.common#L1223
+    log.trace 'Properties:' ; device.properties.each { it -> log.debug it } // rbn.common#L1224
+    log.trace 'Settings:' ;  settings.each { it -> log.debug "${it.key} =  ${it.value}" } // rbn.common#L1225
 } // rbn.common#L1226
 
-void deleteAllCurrentStates() { // rbn.common#L1229
-    String attributesDeleted = '' // rbn.common#L1230
-    device.properties.supportedAttributes.each { it -> attributesDeleted += "${it}, " ; device.deleteCurrentState("$it") } // rbn.common#L1231
-    logDebug "Deleted attributes: ${attributesDeleted}" ; logInfo 'All current states (attributes) DELETED' // rbn.common#L1232
-} // rbn.common#L1233
+void deleteAllSettings() { // rbn.common#L1229
+    String preferencesDeleted = '' // rbn.common#L1230
+    settings.each { it -> preferencesDeleted += "${it.key} (${it.value}), " ; device.removeSetting("${it.key}") } // rbn.common#L1231
+    logDebug "Deleted settings: ${preferencesDeleted}" // rbn.common#L1232
+    logInfo  'All settings (preferences) DELETED' // rbn.common#L1233
+} // rbn.common#L1234
 
-void deleteAllStates() { // rbn.common#L1236
-    String stateDeleted = '' // rbn.common#L1237
-    state.each { it -> stateDeleted += "${it.key}, " } // rbn.common#L1238
-    state.clear() // rbn.common#L1239
-    logDebug "Deleted states: ${stateDeleted}" ; logInfo 'All States DELETED' // rbn.common#L1240
+void deleteAllCurrentStates() { // rbn.common#L1237
+    String attributesDeleted = '' // rbn.common#L1238
+    device.properties.supportedAttributes.each { it -> attributesDeleted += "${it}, " ; device.deleteCurrentState("$it") } // rbn.common#L1239
+    logDebug "Deleted attributes: ${attributesDeleted}" ; logInfo 'All current states (attributes) DELETED' // rbn.common#L1240
 } // rbn.common#L1241
 
-void deleteAllScheduledJobs() { // rbn.common#L1243
-    unschedule() ; logInfo 'All scheduled jobs DELETED' // rbn.common#L1244
-} // rbn.common#L1245
+void deleteAllStates() { // rbn.common#L1244
+    String stateDeleted = '' // rbn.common#L1245
+    state.each { it -> stateDeleted += "${it.key}, " } // rbn.common#L1246
+    state.clear() // rbn.common#L1247
+    logDebug "Deleted states: ${stateDeleted}" ; logInfo 'All States DELETED' // rbn.common#L1248
+} // rbn.common#L1249
 
-void deleteAllChildDevices() { // rbn.common#L1247
-    getChildDevices().each { child -> log.info "${device.displayName} Deleting ${child.deviceNetworkId}" ; deleteChildDevice(child.deviceNetworkId) } // rbn.common#L1248
-    sendInfoEvent 'All child devices DELETED' // rbn.common#L1249
-} // rbn.common#L1250
+void deleteAllScheduledJobs() { // rbn.common#L1251
+    unschedule() ; logInfo 'All scheduled jobs DELETED' // rbn.common#L1252
+} // rbn.common#L1253
 
-void testParse(String par) { // rbn.common#L1252
+void deleteAllChildDevices() { // rbn.common#L1255
+    getChildDevices().each { child -> log.info "${device.displayName} Deleting ${child.deviceNetworkId}" ; deleteChildDevice(child.deviceNetworkId) } // rbn.common#L1256
+    sendInfoEvent 'All child devices DELETED' // rbn.common#L1257
+} // rbn.common#L1258
 
-    log.trace '------------------------------------------------------' // rbn.common#L1254
-    log.warn "testParse - <b>START</b> (${par})" // rbn.common#L1255
-    parse(par) // rbn.common#L1256
-    log.warn "testParse -   <b>END</b> (${par})" // rbn.common#L1257
-    log.trace '------------------------------------------------------' // rbn.common#L1258
-} // rbn.common#L1259
+void testParse(String par) { // rbn.common#L1260
 
-Object testJob() { // rbn.common#L1261
-    log.warn 'test job executed' // rbn.common#L1262
-} // rbn.common#L1263
+    log.trace '------------------------------------------------------' // rbn.common#L1262
+    log.warn "testParse - <b>START</b> (${par})" // rbn.common#L1263
+    parse(par) // rbn.common#L1264
+    log.warn "testParse -   <b>END</b> (${par})" // rbn.common#L1265
+    log.trace '------------------------------------------------------' // rbn.common#L1266
+} // rbn.common#L1267
 
-String getCron(int timeInSeconds) { // rbn.common#L1269
+Object testJob() { // rbn.common#L1269
+    log.warn 'test job executed' // rbn.common#L1270
+} // rbn.common#L1271
 
-    final Random rnd = new Random() // rbn.common#L1272
-    int minutes = (timeInSeconds / 60 ) as int // rbn.common#L1273
-    int  hours = (minutes / 60 ) as int // rbn.common#L1274
-    if (hours > 23) { hours = 23 } // rbn.common#L1275
-    String cron // rbn.common#L1276
-    if (timeInSeconds < 60) { cron = "*/$timeInSeconds * * * * ? *" } // rbn.common#L1277
-    else { // rbn.common#L1278
-        if (minutes < 60) {   cron = "${rnd.nextInt(59)} ${rnd.nextInt(9)}/$minutes * ? * *" } // rbn.common#L1279
-        else {                cron = "${rnd.nextInt(59)} ${rnd.nextInt(59)} */$hours ? * *"  } // rbn.common#L1280
-    } // rbn.common#L1281
-    return cron // rbn.common#L1282
-} // rbn.common#L1283
+String getCron(int timeInSeconds) { // rbn.common#L1277
 
-String formatUptime() { // rbn.common#L1286
-    return formatTime(location.hub.uptime) // rbn.common#L1287
-} // rbn.common#L1288
+    final Random rnd = new Random() // rbn.common#L1280
+    int minutes = (timeInSeconds / 60 ) as int // rbn.common#L1281
+    int  hours = (minutes / 60 ) as int // rbn.common#L1282
+    if (hours > 23) { hours = 23 } // rbn.common#L1283
+    String cron // rbn.common#L1284
+    if (timeInSeconds < 60) { cron = "*/$timeInSeconds * * * * ? *" } // rbn.common#L1285
+    else { // rbn.common#L1286
+        if (minutes < 60) {   cron = "${rnd.nextInt(59)} ${rnd.nextInt(9)}/$minutes * ? * *" } // rbn.common#L1287
+        else {                cron = "${rnd.nextInt(59)} ${rnd.nextInt(59)} */$hours ? * *"  } // rbn.common#L1288
+    } // rbn.common#L1289
+    return cron // rbn.common#L1290
+} // rbn.common#L1291
 
-String formatTime(int timeInSeconds) { // rbn.common#L1290
-    if (timeInSeconds == null) { return UNKNOWN } // rbn.common#L1291
-    int days = (timeInSeconds / 86400).toInteger() // rbn.common#L1292
-    int hours = ((timeInSeconds % 86400) / 3600).toInteger() // rbn.common#L1293
-    int minutes = ((timeInSeconds % 3600) / 60).toInteger() // rbn.common#L1294
-    int seconds = (timeInSeconds % 60).toInteger() // rbn.common#L1295
-    return "${days}d ${hours}h ${minutes}m ${seconds}s" // rbn.common#L1296
-} // rbn.common#L1297
+String formatUptime() { // rbn.common#L1294
+    return formatTime(location.hub.uptime) // rbn.common#L1295
+} // rbn.common#L1296
 
-boolean isAqara() { return device.getDataValue('model')?.startsWith('lumi') ?: false } // rbn.common#L1299
+String formatTime(int timeInSeconds) { // rbn.common#L1298
+    if (timeInSeconds == null) { return UNKNOWN } // rbn.common#L1299
+    int days = (timeInSeconds / 86400).toInteger() // rbn.common#L1300
+    int hours = ((timeInSeconds % 86400) / 3600).toInteger() // rbn.common#L1301
+    int minutes = ((timeInSeconds % 3600) / 60).toInteger() // rbn.common#L1302
+    int seconds = (timeInSeconds % 60).toInteger() // rbn.common#L1303
+    return "${days}d ${hours}h ${minutes}m ${seconds}s" // rbn.common#L1304
+} // rbn.common#L1305
 
-void updateAqaraVersion() { // rbn.common#L1301
-    if (!isAqara()) { logTrace 'not Aqara' ; return } // rbn.common#L1302
-    String application = device.getDataValue('application') // rbn.common#L1303
-    if (application != null) { // rbn.common#L1304
-        String str = '0.0.0_' + String.format('%04d', zigbee.convertHexToInt(application.take(2))) // rbn.common#L1305
-        if (device.getDataValue('aqaraVersion') != str) { // rbn.common#L1306
-            device.updateDataValue('aqaraVersion', str) // rbn.common#L1307
-            logInfo "aqaraVersion set to $str" // rbn.common#L1308
-        } // rbn.common#L1309
-    } // rbn.common#L1310
-} // rbn.common#L1311
+boolean isAqara() { return device.getDataValue('model')?.startsWith('lumi') ?: false } // rbn.common#L1307
 
-String unix2formattedDate(Long unixTime) { // rbn.common#L1313
-    try { // rbn.common#L1314
-        if (unixTime == null) { return null } // rbn.common#L1315
+void updateAqaraVersion() { // rbn.common#L1309
+    if (!isAqara()) { logTrace 'not Aqara' ; return } // rbn.common#L1310
+    String application = device.getDataValue('application') // rbn.common#L1311
+    if (application != null) { // rbn.common#L1312
+        String str = '0.0.0_' + String.format('%04d', zigbee.convertHexToInt(application.take(2))) // rbn.common#L1313
+        if (device.getDataValue('aqaraVersion') != str) { // rbn.common#L1314
+            device.updateDataValue('aqaraVersion', str) // rbn.common#L1315
+            logInfo "aqaraVersion set to $str" // rbn.common#L1316
+        } // rbn.common#L1317
+    } // rbn.common#L1318
+} // rbn.common#L1319
 
-        Date date = new Date(unixTime.toLong()) // rbn.common#L1317
-        return date.format('yyyy-MM-dd HH:mm:ss.SSS', location.timeZone) // rbn.common#L1318
-    } catch (e) { // rbn.common#L1319
-        logDebug "Error formatting date: ${e.message}. Returning current time instead." // rbn.common#L1320
-        return new Date().format('yyyy-MM-dd HH:mm:ss.SSS', location.timeZone) // rbn.common#L1321
-    } // rbn.common#L1322
-} // rbn.common#L1323
+String unix2formattedDate(Long unixTime) { // rbn.common#L1321
+    try { // rbn.common#L1322
+        if (unixTime == null) { return null } // rbn.common#L1323
 
-Long formattedDate2unix(String formattedDate) { // rbn.common#L1325
-    try { // rbn.common#L1326
-        if (formattedDate == null) { return null } // rbn.common#L1327
-        Date date = Date.parse('yyyy-MM-dd HH:mm:ss.SSS', formattedDate) // rbn.common#L1328
-        return date.getTime() // rbn.common#L1329
-    } catch (e) { // rbn.common#L1330
-        logDebug "Error parsing formatted date: ${formattedDate}. Returning current time instead." // rbn.common#L1331
-        return now() // rbn.common#L1332
-    } // rbn.common#L1333
-} // rbn.common#L1334
+        Date date = new Date(unixTime.toLong()) // rbn.common#L1325
+        return date.format('yyyy-MM-dd HH:mm:ss.SSS', location.timeZone) // rbn.common#L1326
+    } catch (e) { // rbn.common#L1327
+        logDebug "Error formatting date: ${e.message}. Returning current time instead." // rbn.common#L1328
+        return new Date().format('yyyy-MM-dd HH:mm:ss.SSS', location.timeZone) // rbn.common#L1329
+    } // rbn.common#L1330
+} // rbn.common#L1331
 
-static String timeToHMS(final int time) { // rbn.common#L1336
-    int hours = (time / 3600) as int // rbn.common#L1337
-    int minutes = ((time % 3600) / 60) as int // rbn.common#L1338
-    int seconds = time % 60 // rbn.common#L1339
-    return "${hours}h ${minutes}m ${seconds}s" // rbn.common#L1340
-} // rbn.common#L1341
+Long formattedDate2unix(String formattedDate) { // rbn.common#L1333
+    try { // rbn.common#L1334
+        if (formattedDate == null) { return null } // rbn.common#L1335
+        Date date = Date.parse('yyyy-MM-dd HH:mm:ss.SSS', formattedDate) // rbn.common#L1336
+        return date.getTime() // rbn.common#L1337
+    } catch (e) { // rbn.common#L1338
+        logDebug "Error parsing formatted date: ${formattedDate}. Returning current time instead." // rbn.common#L1339
+        return now() // rbn.common#L1340
+    } // rbn.common#L1341
+} // rbn.common#L1342
+
+static String timeToHMS(final int time) { // rbn.common#L1344
+    int hours = (time / 3600) as int // rbn.common#L1345
+    int minutes = ((time % 3600) / 60) as int // rbn.common#L1346
+    int seconds = time % 60 // rbn.common#L1347
+    return "${hours}h ${minutes}m ${seconds}s" // rbn.common#L1348
+} // rbn.common#L1349
 // ~~~~~ end include rbn.common ~~~~~
 
 // ~~~~~ start include rbn.switch ~~~~~
@@ -1886,311 +1894,329 @@ library( // rbn.xiaomi#L2
  *  for the specific language governing permissions and limitations under the License.
  *
  *  Forked from https://github.com/kkossev/Hubitat (Libraries/xiaomiLib.groovy) at commit 0bf47407.
- *  Modified for the rbn namespace: identity changes only.
- *  Changelog: https://github.com/jmuchovej/homelab/blob/main/hubitat/libraries/xiaomi.groovy#L21-L29
+ *  Modified for the rbn namespace: identity; parseXiaomiLegacyStruct() decodes the old-generation Basic-cluster 0xFF01/0xFF02
+ *  struct into battery events and offers its tags to the driver through customParseXiaomiLegacyTags().
+ *  Changelog: https://github.com/jmuchovej/homelab/blob/main/hubitat/libraries/xiaomi.groovy#L22-L30
 */
 
-static String xiaomiLibVersion()   { '3.3.0' } // rbn.xiaomi#L32
-static String xiaomiLibStamp() { '2024/06/23 9:36 AM' } // rbn.xiaomi#L33
+static String xiaomiLibVersion()   { '3.3.0' } // rbn.xiaomi#L33
+static String xiaomiLibStamp() { '2024/06/23 9:36 AM' } // rbn.xiaomi#L34
 
-boolean isAqaraTVOC_Lib()  { (device?.getDataValue('model') ?: 'n/a') in ['lumi.airmonitor.acn01'] } // rbn.xiaomi#L35
-boolean isAqaraTVOC_OLD()  { (device?.getDataValue('model') ?: 'n/a') in ['lumi.airmonitor.acn01'] } // rbn.xiaomi#L36
-boolean isAqaraCube()  { (device?.getDataValue('model') ?: 'n/a') in ['lumi.remote.cagl02'] } // rbn.xiaomi#L37
-boolean isAqaraFP1()   { (device?.getDataValue('model') ?: 'n/a') in ['lumi.motion.ac01'] } // rbn.xiaomi#L38
-boolean isAqaraTRV_OLD()   { (device?.getDataValue('model') ?: 'n/a') in ['lumi.airrtc.agl001'] } // rbn.xiaomi#L39
+boolean isAqaraTVOC_Lib()  { (device?.getDataValue('model') ?: 'n/a') in ['lumi.airmonitor.acn01'] } // rbn.xiaomi#L36
+boolean isAqaraTVOC_OLD()  { (device?.getDataValue('model') ?: 'n/a') in ['lumi.airmonitor.acn01'] } // rbn.xiaomi#L37
+boolean isAqaraCube()  { (device?.getDataValue('model') ?: 'n/a') in ['lumi.remote.cagl02'] } // rbn.xiaomi#L38
+boolean isAqaraFP1()   { (device?.getDataValue('model') ?: 'n/a') in ['lumi.motion.ac01'] } // rbn.xiaomi#L39
+boolean isAqaraTRV_OLD()   { (device?.getDataValue('model') ?: 'n/a') in ['lumi.airrtc.agl001'] } // rbn.xiaomi#L40
 
-@Field static final int XIAOMI_CLUSTER_ID = 0xFCC0 // rbn.xiaomi#L43
+@Field static final int XIAOMI_CLUSTER_ID = 0xFCC0 // rbn.xiaomi#L44
 
-@Field static final int DIRECTION_MODE_ATTR_ID = 0x0144 // rbn.xiaomi#L46
-@Field static final int MODEL_ATTR_ID = 0x05 // rbn.xiaomi#L47
-@Field static final int PRESENCE_ACTIONS_ATTR_ID = 0x0143 // rbn.xiaomi#L48
-@Field static final int PRESENCE_ATTR_ID = 0x0142 // rbn.xiaomi#L49
-@Field static final int REGION_EVENT_ATTR_ID = 0x0151 // rbn.xiaomi#L50
-@Field static final int RESET_PRESENCE_ATTR_ID = 0x0157 // rbn.xiaomi#L51
-@Field static final int SENSITIVITY_LEVEL_ATTR_ID = 0x010C // rbn.xiaomi#L52
-@Field static final int SET_EDGE_REGION_ATTR_ID = 0x0156 // rbn.xiaomi#L53
-@Field static final int SET_EXIT_REGION_ATTR_ID = 0x0153 // rbn.xiaomi#L54
-@Field static final int SET_INTERFERENCE_ATTR_ID = 0x0154 // rbn.xiaomi#L55
-@Field static final int SET_REGION_ATTR_ID = 0x0150 // rbn.xiaomi#L56
-@Field static final int TRIGGER_DISTANCE_ATTR_ID = 0x0146 // rbn.xiaomi#L57
-@Field static final int XIAOMI_RAW_ATTR_ID = 0xFFF2 // rbn.xiaomi#L58
-@Field static final int XIAOMI_SPECIAL_REPORT_ID = 0x00F7 // rbn.xiaomi#L59
-@Field static final Map MFG_CODE = [ mfgCode: 0x115F ] // rbn.xiaomi#L60
+@Field static final int DIRECTION_MODE_ATTR_ID = 0x0144 // rbn.xiaomi#L47
+@Field static final int MODEL_ATTR_ID = 0x05 // rbn.xiaomi#L48
+@Field static final int PRESENCE_ACTIONS_ATTR_ID = 0x0143 // rbn.xiaomi#L49
+@Field static final int PRESENCE_ATTR_ID = 0x0142 // rbn.xiaomi#L50
+@Field static final int REGION_EVENT_ATTR_ID = 0x0151 // rbn.xiaomi#L51
+@Field static final int RESET_PRESENCE_ATTR_ID = 0x0157 // rbn.xiaomi#L52
+@Field static final int SENSITIVITY_LEVEL_ATTR_ID = 0x010C // rbn.xiaomi#L53
+@Field static final int SET_EDGE_REGION_ATTR_ID = 0x0156 // rbn.xiaomi#L54
+@Field static final int SET_EXIT_REGION_ATTR_ID = 0x0153 // rbn.xiaomi#L55
+@Field static final int SET_INTERFERENCE_ATTR_ID = 0x0154 // rbn.xiaomi#L56
+@Field static final int SET_REGION_ATTR_ID = 0x0150 // rbn.xiaomi#L57
+@Field static final int TRIGGER_DISTANCE_ATTR_ID = 0x0146 // rbn.xiaomi#L58
+@Field static final int XIAOMI_RAW_ATTR_ID = 0xFFF2 // rbn.xiaomi#L59
+@Field static final int XIAOMI_SPECIAL_REPORT_ID = 0x00F7 // rbn.xiaomi#L60
+@Field static final Map MFG_CODE = [ mfgCode: 0x115F ] // rbn.xiaomi#L61
 
-@Field static final int DIRECTION_MODE_TAG_ID = 0x67 // rbn.xiaomi#L63
-@Field static final int SENSITIVITY_LEVEL_TAG_ID = 0x66 // rbn.xiaomi#L64
-@Field static final int SWBUILD_TAG_ID = 0x08 // rbn.xiaomi#L65
-@Field static final int TRIGGER_DISTANCE_TAG_ID = 0x69 // rbn.xiaomi#L66
-@Field static final int PRESENCE_ACTIONS_TAG_ID = 0x66 // rbn.xiaomi#L67
-@Field static final int PRESENCE_TAG_ID = 0x65 // rbn.xiaomi#L68
+@Field static final int DIRECTION_MODE_TAG_ID = 0x67 // rbn.xiaomi#L64
+@Field static final int SENSITIVITY_LEVEL_TAG_ID = 0x66 // rbn.xiaomi#L65
+@Field static final int SWBUILD_TAG_ID = 0x08 // rbn.xiaomi#L66
+@Field static final int TRIGGER_DISTANCE_TAG_ID = 0x69 // rbn.xiaomi#L67
+@Field static final int PRESENCE_ACTIONS_TAG_ID = 0x66 // rbn.xiaomi#L68
+@Field static final int PRESENCE_TAG_ID = 0x65 // rbn.xiaomi#L69
 
-void standardParseXiaomiFCC0Cluster(final Map descMap) { // rbn.xiaomi#L73
-    if (settings.logEnable) { // rbn.xiaomi#L74
-        logTrace "standardParseXiaomiFCC0Cluster: zigbee received xiaomi cluster attribute 0x${descMap.attrId} (value ${descMap.value})" // rbn.xiaomi#L75
-    } // rbn.xiaomi#L76
-    if (DEVICE_TYPE in  ['Thermostat']) { // rbn.xiaomi#L77
-        parseXiaomiClusterThermostatLib(descMap) // rbn.xiaomi#L78
-        return // rbn.xiaomi#L79
-    } // rbn.xiaomi#L80
-    if (DEVICE_TYPE in  ['Bulb']) { // rbn.xiaomi#L81
-        parseXiaomiClusterRgbLib(descMap) // rbn.xiaomi#L82
-        return // rbn.xiaomi#L83
-    } // rbn.xiaomi#L84
+void standardParseXiaomiFCC0Cluster(final Map descMap) { // rbn.xiaomi#L74
+    if (settings.logEnable) { // rbn.xiaomi#L75
+        logTrace "standardParseXiaomiFCC0Cluster: zigbee received xiaomi cluster attribute 0x${descMap.attrId} (value ${descMap.value})" // rbn.xiaomi#L76
+    } // rbn.xiaomi#L77
+    if (DEVICE_TYPE in  ['Thermostat']) { // rbn.xiaomi#L78
+        parseXiaomiClusterThermostatLib(descMap) // rbn.xiaomi#L79
+        return // rbn.xiaomi#L80
+    } // rbn.xiaomi#L81
+    if (DEVICE_TYPE in  ['Bulb']) { // rbn.xiaomi#L82
+        parseXiaomiClusterRgbLib(descMap) // rbn.xiaomi#L83
+        return // rbn.xiaomi#L84
+    } // rbn.xiaomi#L85
 
-    final String funcName = 'standardParseXiaomiFCC0Cluster' // rbn.xiaomi#L87
-    switch (descMap.attrInt as Integer) { // rbn.xiaomi#L88
-        case 0x0009: // rbn.xiaomi#L89
-            if (DEVICE_TYPE in  ['AqaraCube']) { logDebug "standardParseXiaomiFCC0Cluster: AqaraCube 0xFCC0 attribute 0x009 value is ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L90
-            else { logDebug "${funcName}: unknown attribute ${descMap.attrInt} value raw = ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L91
-            break // rbn.xiaomi#L92
-        case 0x00FC: // rbn.xiaomi#L93
-            logWarn "${funcName}: unknown attribute - resetting?" // rbn.xiaomi#L94
-            break // rbn.xiaomi#L95
-        case PRESENCE_ATTR_ID: // rbn.xiaomi#L96
-            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L97
-            parseXiaomiClusterPresence(value) // rbn.xiaomi#L98
-            break // rbn.xiaomi#L99
-        case PRESENCE_ACTIONS_ATTR_ID: // rbn.xiaomi#L100
-            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L101
-            parseXiaomiClusterPresenceAction(value) // rbn.xiaomi#L102
-            break // rbn.xiaomi#L103
-        case REGION_EVENT_ATTR_ID: // rbn.xiaomi#L104
+    final String funcName = 'standardParseXiaomiFCC0Cluster' // rbn.xiaomi#L88
+    switch (descMap.attrInt as Integer) { // rbn.xiaomi#L89
+        case 0x0009: // rbn.xiaomi#L90
+            if (DEVICE_TYPE in  ['AqaraCube']) { logDebug "standardParseXiaomiFCC0Cluster: AqaraCube 0xFCC0 attribute 0x009 value is ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L91
+            else { logDebug "${funcName}: unknown attribute ${descMap.attrInt} value raw = ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L92
+            break // rbn.xiaomi#L93
+        case 0x00FC: // rbn.xiaomi#L94
+            logWarn "${funcName}: unknown attribute - resetting?" // rbn.xiaomi#L95
+            break // rbn.xiaomi#L96
+        case PRESENCE_ATTR_ID: // rbn.xiaomi#L97
+            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L98
+            parseXiaomiClusterPresence(value) // rbn.xiaomi#L99
+            break // rbn.xiaomi#L100
+        case PRESENCE_ACTIONS_ATTR_ID: // rbn.xiaomi#L101
+            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L102
+            parseXiaomiClusterPresenceAction(value) // rbn.xiaomi#L103
+            break // rbn.xiaomi#L104
+        case REGION_EVENT_ATTR_ID: // rbn.xiaomi#L105
 
-            final Integer regionId = HexUtils.hexStringToInt(descMap.value[0..1]) // rbn.xiaomi#L106
-            final Integer value = HexUtils.hexStringToInt(descMap.value[2..3]) // rbn.xiaomi#L107
-            if (settings.logEnable) { // rbn.xiaomi#L108
-                log.debug "${funcName}: xiaomi: region ${regionId} action is ${value}" // rbn.xiaomi#L109
-            } // rbn.xiaomi#L110
-            if (device.currentValue("region${regionId}") != null) { // rbn.xiaomi#L111
-                RegionUpdateBuffer.get(device.id).put(regionId, value) // rbn.xiaomi#L112
-                runInMillis(REGION_UPDATE_DELAY_MS, 'updateRegions') // rbn.xiaomi#L113
-            } // rbn.xiaomi#L114
-            break // rbn.xiaomi#L115
-        case SENSITIVITY_LEVEL_ATTR_ID: // rbn.xiaomi#L116
-            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L117
-            log.info "sensitivity level is '${SensitivityLevelOpts.options[value]}' (0x${descMap.value})" // rbn.xiaomi#L118
-            device.updateSetting('sensitivityLevel', [value: value.toString(), type: 'enum']) // rbn.xiaomi#L119
-            break // rbn.xiaomi#L120
-        case TRIGGER_DISTANCE_ATTR_ID: // rbn.xiaomi#L121
-            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L122
-            log.info "approach distance is '${ApproachDistanceOpts.options[value]}' (0x${descMap.value})" // rbn.xiaomi#L123
-            device.updateSetting('approachDistance', [value: value.toString(), type: 'enum']) // rbn.xiaomi#L124
-            break // rbn.xiaomi#L125
-        case DIRECTION_MODE_ATTR_ID: // rbn.xiaomi#L126
-            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L127
-            log.info "monitoring direction mode is '${DirectionModeOpts.options[value]}' (0x${descMap.value})" // rbn.xiaomi#L128
-            device.updateSetting('directionMode', [value: value.toString(), type: 'enum']) // rbn.xiaomi#L129
-            break // rbn.xiaomi#L130
-        case 0x0148 : // rbn.xiaomi#L131
-            if (DEVICE_TYPE in  ['AqaraCube']) { parseXiaomiClusterAqaraCube(descMap) } // rbn.xiaomi#L132
-            else { logDebug "${funcName}: unknown attribute ${descMap.attrInt} value raw = ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L133
-            break // rbn.xiaomi#L134
-        case 0x0149: // rbn.xiaomi#L135
-            if (DEVICE_TYPE in  ['AqaraCube']) { parseXiaomiClusterAqaraCube(descMap) } // rbn.xiaomi#L136
-            else { logDebug "${funcName}: unknown attribute ${descMap.attrInt} value raw = ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L137
-            break // rbn.xiaomi#L138
-        case XIAOMI_SPECIAL_REPORT_ID: // rbn.xiaomi#L139
-            final Map<Integer, Integer> tags = decodeXiaomiTags(descMap.value) // rbn.xiaomi#L140
-            parseXiaomiClusterTags(tags) // rbn.xiaomi#L141
-            if (isAqaraCube()) { // rbn.xiaomi#L142
-                sendZigbeeCommands(customRefresh()) // rbn.xiaomi#L143
-            } // rbn.xiaomi#L144
-            break // rbn.xiaomi#L145
-        case XIAOMI_RAW_ATTR_ID: // rbn.xiaomi#L146
-            final byte[] rawData = HexUtils.hexStringToByteArray(descMap.value) // rbn.xiaomi#L147
-            if (rawData.size() == 24 && settings.enableDistanceDirection) { // rbn.xiaomi#L148
-                final int degrees = rawData[19] // rbn.xiaomi#L149
-                final int distanceCm = (rawData[17] << 8) | (rawData[18] & 0x00ff) // rbn.xiaomi#L150
-                if (settings.logEnable) { // rbn.xiaomi#L151
-                    log.debug "location ${degrees}&deg;, ${distanceCm}cm" // rbn.xiaomi#L152
-                } // rbn.xiaomi#L153
-                runIn(1, 'updateLocation', [ data: [ degrees: degrees, distanceCm: distanceCm ] ]) // rbn.xiaomi#L154
-            } // rbn.xiaomi#L155
-            break // rbn.xiaomi#L156
-        default: // rbn.xiaomi#L157
-            log.warn "${funcName}: zigbee received unknown xiaomi cluster 0xFCC0 attribute 0x${descMap.attrId} (value ${descMap.value})" // rbn.xiaomi#L158
-            break // rbn.xiaomi#L159
-    } // rbn.xiaomi#L160
-} // rbn.xiaomi#L161
+            final Integer regionId = HexUtils.hexStringToInt(descMap.value[0..1]) // rbn.xiaomi#L107
+            final Integer value = HexUtils.hexStringToInt(descMap.value[2..3]) // rbn.xiaomi#L108
+            if (settings.logEnable) { // rbn.xiaomi#L109
+                log.debug "${funcName}: xiaomi: region ${regionId} action is ${value}" // rbn.xiaomi#L110
+            } // rbn.xiaomi#L111
+            if (device.currentValue("region${regionId}") != null) { // rbn.xiaomi#L112
+                RegionUpdateBuffer.get(device.id).put(regionId, value) // rbn.xiaomi#L113
+                runInMillis(REGION_UPDATE_DELAY_MS, 'updateRegions') // rbn.xiaomi#L114
+            } // rbn.xiaomi#L115
+            break // rbn.xiaomi#L116
+        case SENSITIVITY_LEVEL_ATTR_ID: // rbn.xiaomi#L117
+            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L118
+            log.info "sensitivity level is '${SensitivityLevelOpts.options[value]}' (0x${descMap.value})" // rbn.xiaomi#L119
+            device.updateSetting('sensitivityLevel', [value: value.toString(), type: 'enum']) // rbn.xiaomi#L120
+            break // rbn.xiaomi#L121
+        case TRIGGER_DISTANCE_ATTR_ID: // rbn.xiaomi#L122
+            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L123
+            log.info "approach distance is '${ApproachDistanceOpts.options[value]}' (0x${descMap.value})" // rbn.xiaomi#L124
+            device.updateSetting('approachDistance', [value: value.toString(), type: 'enum']) // rbn.xiaomi#L125
+            break // rbn.xiaomi#L126
+        case DIRECTION_MODE_ATTR_ID: // rbn.xiaomi#L127
+            final Integer value = hexStrToUnsignedInt(descMap.value) // rbn.xiaomi#L128
+            log.info "monitoring direction mode is '${DirectionModeOpts.options[value]}' (0x${descMap.value})" // rbn.xiaomi#L129
+            device.updateSetting('directionMode', [value: value.toString(), type: 'enum']) // rbn.xiaomi#L130
+            break // rbn.xiaomi#L131
+        case 0x0148 : // rbn.xiaomi#L132
+            if (DEVICE_TYPE in  ['AqaraCube']) { parseXiaomiClusterAqaraCube(descMap) } // rbn.xiaomi#L133
+            else { logDebug "${funcName}: unknown attribute ${descMap.attrInt} value raw = ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L134
+            break // rbn.xiaomi#L135
+        case 0x0149: // rbn.xiaomi#L136
+            if (DEVICE_TYPE in  ['AqaraCube']) { parseXiaomiClusterAqaraCube(descMap) } // rbn.xiaomi#L137
+            else { logDebug "${funcName}: unknown attribute ${descMap.attrInt} value raw = ${hexStrToUnsignedInt(descMap.value)}" } // rbn.xiaomi#L138
+            break // rbn.xiaomi#L139
+        case XIAOMI_SPECIAL_REPORT_ID: // rbn.xiaomi#L140
+            final Map<Integer, Integer> tags = decodeXiaomiTags(descMap.value) // rbn.xiaomi#L141
+            parseXiaomiClusterTags(tags) // rbn.xiaomi#L142
+            if (isAqaraCube()) { // rbn.xiaomi#L143
+                sendZigbeeCommands(customRefresh()) // rbn.xiaomi#L144
+            } // rbn.xiaomi#L145
+            break // rbn.xiaomi#L146
+        case XIAOMI_RAW_ATTR_ID: // rbn.xiaomi#L147
+            final byte[] rawData = HexUtils.hexStringToByteArray(descMap.value) // rbn.xiaomi#L148
+            if (rawData.size() == 24 && settings.enableDistanceDirection) { // rbn.xiaomi#L149
+                final int degrees = rawData[19] // rbn.xiaomi#L150
+                final int distanceCm = (rawData[17] << 8) | (rawData[18] & 0x00ff) // rbn.xiaomi#L151
+                if (settings.logEnable) { // rbn.xiaomi#L152
+                    log.debug "location ${degrees}&deg;, ${distanceCm}cm" // rbn.xiaomi#L153
+                } // rbn.xiaomi#L154
+                runIn(1, 'updateLocation', [ data: [ degrees: degrees, distanceCm: distanceCm ] ]) // rbn.xiaomi#L155
+            } // rbn.xiaomi#L156
+            break // rbn.xiaomi#L157
+        default: // rbn.xiaomi#L158
+            log.warn "${funcName}: zigbee received unknown xiaomi cluster 0xFCC0 attribute 0x${descMap.attrId} (value ${descMap.value})" // rbn.xiaomi#L159
+            break // rbn.xiaomi#L160
+    } // rbn.xiaomi#L161
+} // rbn.xiaomi#L162
 
-public void parseXiaomiClusterTags(final Map<Integer, Object> tags) { // rbn.xiaomi#L164
-    final String funcName = 'parseXiaomiClusterTags' // rbn.xiaomi#L165
-    tags.each { final Integer tag, final Object value -> // rbn.xiaomi#L166
-        parseXiaomiClusterSingeTag(tag, value) // rbn.xiaomi#L167
-    } // rbn.xiaomi#L168
-} // rbn.xiaomi#L169
+public void parseXiaomiClusterTags(final Map<Integer, Object> tags) { // rbn.xiaomi#L165
+    final String funcName = 'parseXiaomiClusterTags' // rbn.xiaomi#L166
+    tags.each { final Integer tag, final Object value -> // rbn.xiaomi#L167
+        parseXiaomiClusterSingeTag(tag, value) // rbn.xiaomi#L168
+    } // rbn.xiaomi#L169
+} // rbn.xiaomi#L170
 
-public void parseXiaomiClusterSingeTag(final Integer tag, final Object value) { // rbn.xiaomi#L171
-    final String funcName = 'parseXiaomiClusterSingeTag' // rbn.xiaomi#L172
-    switch (tag) { // rbn.xiaomi#L173
-        case 0x01: // rbn.xiaomi#L174
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} battery voltage is ${value / 1000}V (raw=${value})" // rbn.xiaomi#L175
-            break // rbn.xiaomi#L176
-        case 0x03: // rbn.xiaomi#L177
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} device temperature is ${value}&deg;" // rbn.xiaomi#L178
-            break // rbn.xiaomi#L179
-        case 0x05: // rbn.xiaomi#L180
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} RSSI is ${value}" // rbn.xiaomi#L181
-            break // rbn.xiaomi#L182
-        case 0x06: // rbn.xiaomi#L183
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} LQI is ${value}" // rbn.xiaomi#L184
-            break // rbn.xiaomi#L185
-        case 0x08: // rbn.xiaomi#L186
-            final String swBuild = '0.0.0_' + (value & 0xFF).toString().padLeft(4, '0') // rbn.xiaomi#L187
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} swBuild is ${swBuild} (raw ${value})" // rbn.xiaomi#L188
-            device.updateDataValue('aqaraVersion', swBuild) // rbn.xiaomi#L189
-            break // rbn.xiaomi#L190
-        case 0x0a: // rbn.xiaomi#L191
-            String nwk = intToHexStr(value as Integer, 2) // rbn.xiaomi#L192
-            if (state.health == null) { state.health = [:] } // rbn.xiaomi#L193
-            String oldNWK = state.health['parentNWK'] ?: 'n/a' // rbn.xiaomi#L194
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} <b>Parent NWK is ${nwk}</b>" // rbn.xiaomi#L195
-            if (oldNWK != nwk ) { // rbn.xiaomi#L196
-                logWarn "parentNWK changed from ${oldNWK} to ${nwk}" // rbn.xiaomi#L197
-                state.health['parentNWK']  = nwk // rbn.xiaomi#L198
-                state.health['nwkCtr'] = (state.health['nwkCtr'] ?: 0) + 1 // rbn.xiaomi#L199
-            } // rbn.xiaomi#L200
-            break // rbn.xiaomi#L201
-        case 0x0b: // rbn.xiaomi#L202
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} light level is ${value}" // rbn.xiaomi#L203
-            break // rbn.xiaomi#L204
-        case 0x64: // rbn.xiaomi#L205
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} temperature is ${value / 100} (raw ${value})" // rbn.xiaomi#L206
+public void parseXiaomiClusterSingeTag(final Integer tag, final Object value) { // rbn.xiaomi#L172
+    final String funcName = 'parseXiaomiClusterSingeTag' // rbn.xiaomi#L173
+    switch (tag) { // rbn.xiaomi#L174
+        case 0x01: // rbn.xiaomi#L175
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} battery voltage is ${value / 1000}V (raw=${value})" // rbn.xiaomi#L176
+            break // rbn.xiaomi#L177
+        case 0x03: // rbn.xiaomi#L178
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} device temperature is ${value}&deg;" // rbn.xiaomi#L179
+            break // rbn.xiaomi#L180
+        case 0x05: // rbn.xiaomi#L181
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} RSSI is ${value}" // rbn.xiaomi#L182
+            break // rbn.xiaomi#L183
+        case 0x06: // rbn.xiaomi#L184
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} LQI is ${value}" // rbn.xiaomi#L185
+            break // rbn.xiaomi#L186
+        case 0x08: // rbn.xiaomi#L187
+            final String swBuild = '0.0.0_' + (value & 0xFF).toString().padLeft(4, '0') // rbn.xiaomi#L188
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} swBuild is ${swBuild} (raw ${value})" // rbn.xiaomi#L189
+            device.updateDataValue('aqaraVersion', swBuild) // rbn.xiaomi#L190
+            break // rbn.xiaomi#L191
+        case 0x0a: // rbn.xiaomi#L192
+            String nwk = intToHexStr(value as Integer, 2) // rbn.xiaomi#L193
+            if (state.health == null) { state.health = [:] } // rbn.xiaomi#L194
+            String oldNWK = state.health['parentNWK'] ?: 'n/a' // rbn.xiaomi#L195
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} <b>Parent NWK is ${nwk}</b>" // rbn.xiaomi#L196
+            if (oldNWK != nwk ) { // rbn.xiaomi#L197
+                logWarn "parentNWK changed from ${oldNWK} to ${nwk}" // rbn.xiaomi#L198
+                state.health['parentNWK']  = nwk // rbn.xiaomi#L199
+                state.health['nwkCtr'] = (state.health['nwkCtr'] ?: 0) + 1 // rbn.xiaomi#L200
+            } // rbn.xiaomi#L201
+            break // rbn.xiaomi#L202
+        case 0x0b: // rbn.xiaomi#L203
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} light level is ${value}" // rbn.xiaomi#L204
+            break // rbn.xiaomi#L205
+        case 0x64: // rbn.xiaomi#L206
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} temperature is ${value / 100} (raw ${value})" // rbn.xiaomi#L207
 
-            break // rbn.xiaomi#L208
-        case 0x65: // rbn.xiaomi#L209
-            if (isAqaraFP1()) { logDebug "${funcName} PRESENCE_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L210
-            else              { logDebug "xiaomi decode tag: 0x${intToHexStr(tag, 1)} humidity is ${value / 100} (raw ${value})" } // rbn.xiaomi#L211
-            break // rbn.xiaomi#L212
-        case 0x66: // rbn.xiaomi#L213
-            if (isAqaraFP1()) { logDebug "${funcName} SENSITIVITY_LEVEL_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L214
-            else if (isAqaraTVOC_Lib()) { logDebug "xiaomi decode tag: 0x${intToHexStr(tag, 1)} airQualityIndex is ${value}" } // rbn.xiaomi#L215
-            else                    { logDebug "xiaomi decode tag: 0x${intToHexStr(tag, 1)} presure is ${value}" } // rbn.xiaomi#L216
-            break // rbn.xiaomi#L217
-        case 0x67: // rbn.xiaomi#L218
-            if (isAqaraFP1()) { logDebug "${funcName} DIRECTION_MODE_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L219
-            else              { logDebug "${funcName} unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L220
+            break // rbn.xiaomi#L209
+        case 0x65: // rbn.xiaomi#L210
+            if (isAqaraFP1()) { logDebug "${funcName} PRESENCE_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L211
+            else              { logDebug "xiaomi decode tag: 0x${intToHexStr(tag, 1)} humidity is ${value / 100} (raw ${value})" } // rbn.xiaomi#L212
+            break // rbn.xiaomi#L213
+        case 0x66: // rbn.xiaomi#L214
+            if (isAqaraFP1()) { logDebug "${funcName} SENSITIVITY_LEVEL_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L215
+            else if (isAqaraTVOC_Lib()) { logDebug "xiaomi decode tag: 0x${intToHexStr(tag, 1)} airQualityIndex is ${value}" } // rbn.xiaomi#L216
+            else                    { logDebug "xiaomi decode tag: 0x${intToHexStr(tag, 1)} presure is ${value}" } // rbn.xiaomi#L217
+            break // rbn.xiaomi#L218
+        case 0x67: // rbn.xiaomi#L219
+            if (isAqaraFP1()) { logDebug "${funcName} DIRECTION_MODE_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L220
+            else              { logDebug "${funcName} unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L221
 
-            break // rbn.xiaomi#L222
-        case 0x69: // rbn.xiaomi#L223
-            if (isAqaraFP1()) { logDebug "${funcName} TRIGGER_DISTANCE_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L224
-            else              { logDebug "${funcName} unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L225
-            break // rbn.xiaomi#L226
-        case 0x6a: // rbn.xiaomi#L227
-            if (isAqaraFP1()) { logDebug "${funcName} FP1 unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L228
-            else              { logDebug "${funcName} MOTION SENSITIVITY tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L229
-            break // rbn.xiaomi#L230
-        case 0x6b: // rbn.xiaomi#L231
-            if (isAqaraFP1()) { logDebug "${funcName} FP1 unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L232
-            else              { logDebug "${funcName} MOTION LED tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L233
-            break // rbn.xiaomi#L234
-        case 0x95: // rbn.xiaomi#L235
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} energy is ${value}" // rbn.xiaomi#L236
-            break // rbn.xiaomi#L237
-        case 0x96: // rbn.xiaomi#L238
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} voltage is ${value}" // rbn.xiaomi#L239
-            break // rbn.xiaomi#L240
-        case 0x97: // rbn.xiaomi#L241
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} current is ${value}" // rbn.xiaomi#L242
-            break // rbn.xiaomi#L243
-        case 0x98: // rbn.xiaomi#L244
-            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} power is ${value}" // rbn.xiaomi#L245
-            break // rbn.xiaomi#L246
-        case 0x9b: // rbn.xiaomi#L247
-            if (isAqaraCube()) { // rbn.xiaomi#L248
-                logDebug "${funcName} Aqara cubeMode tag: 0x${intToHexStr(tag, 1)} is '${AqaraCubeModeOpts.options[value as int]}' (${value})" // rbn.xiaomi#L249
-                sendAqaraCubeOperationModeEvent(value as int) // rbn.xiaomi#L250
-            } // rbn.xiaomi#L251
-            else { logDebug "${funcName} CONSUMER CONNECTED tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L252
-            break // rbn.xiaomi#L253
-        default: // rbn.xiaomi#L254
-            logDebug "${funcName} unknown tag: 0x${intToHexStr(tag, 1)}=${value}" // rbn.xiaomi#L255
-    } // rbn.xiaomi#L256
-} // rbn.xiaomi#L257
+            break // rbn.xiaomi#L223
+        case 0x69: // rbn.xiaomi#L224
+            if (isAqaraFP1()) { logDebug "${funcName} TRIGGER_DISTANCE_TAG_ID tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L225
+            else              { logDebug "${funcName} unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L226
+            break // rbn.xiaomi#L227
+        case 0x6a: // rbn.xiaomi#L228
+            if (isAqaraFP1()) { logDebug "${funcName} FP1 unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L229
+            else              { logDebug "${funcName} MOTION SENSITIVITY tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L230
+            break // rbn.xiaomi#L231
+        case 0x6b: // rbn.xiaomi#L232
+            if (isAqaraFP1()) { logDebug "${funcName} FP1 unknown tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L233
+            else              { logDebug "${funcName} MOTION LED tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L234
+            break // rbn.xiaomi#L235
+        case 0x95: // rbn.xiaomi#L236
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} energy is ${value}" // rbn.xiaomi#L237
+            break // rbn.xiaomi#L238
+        case 0x96: // rbn.xiaomi#L239
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} voltage is ${value}" // rbn.xiaomi#L240
+            break // rbn.xiaomi#L241
+        case 0x97: // rbn.xiaomi#L242
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} current is ${value}" // rbn.xiaomi#L243
+            break // rbn.xiaomi#L244
+        case 0x98: // rbn.xiaomi#L245
+            logDebug "${funcName}: 0x${intToHexStr(tag, 1)} power is ${value}" // rbn.xiaomi#L246
+            break // rbn.xiaomi#L247
+        case 0x9b: // rbn.xiaomi#L248
+            if (isAqaraCube()) { // rbn.xiaomi#L249
+                logDebug "${funcName} Aqara cubeMode tag: 0x${intToHexStr(tag, 1)} is '${AqaraCubeModeOpts.options[value as int]}' (${value})" // rbn.xiaomi#L250
+                sendAqaraCubeOperationModeEvent(value as int) // rbn.xiaomi#L251
+            } // rbn.xiaomi#L252
+            else { logDebug "${funcName} CONSUMER CONNECTED tag: 0x${intToHexStr(tag, 1)}=${value}" } // rbn.xiaomi#L253
+            break // rbn.xiaomi#L254
+        default: // rbn.xiaomi#L255
+            logDebug "${funcName} unknown tag: 0x${intToHexStr(tag, 1)}=${value}" // rbn.xiaomi#L256
+    } // rbn.xiaomi#L257
+} // rbn.xiaomi#L258
 
-private static BigInteger readBigIntegerBytes(final ByteArrayInputStream stream, final int length) { // rbn.xiaomi#L263
-    final byte[] byteArr = new byte[length] // rbn.xiaomi#L264
-    stream.read(byteArr, 0, length) // rbn.xiaomi#L265
-    BigInteger bigInt = BigInteger.ZERO // rbn.xiaomi#L266
-    for (int i = byteArr.length - 1; i >= 0; i--) { // rbn.xiaomi#L267
-        bigInt |= (BigInteger.valueOf((byteArr[i] & 0xFF) << (8 * i))) // rbn.xiaomi#L268
-    } // rbn.xiaomi#L269
-    return bigInt // rbn.xiaomi#L270
-} // rbn.xiaomi#L271
+void parseXiaomiLegacyStruct(final Map descMap) { // rbn.xiaomi#L262
+    String hex = (descMap.value ?: '') as String // rbn.xiaomi#L263
+    if (!hex.startsWith('0121') && hex.length() > 6 && hex.substring(2).startsWith('0121')) { hex = hex.substring(2) } // rbn.xiaomi#L264
+    final Map<Integer, Object> tags = decodeXiaomiTags(hex) // rbn.xiaomi#L265
+    logDebug "parseXiaomiLegacyStruct: 0x${descMap.attrId} tags=${tags}" // rbn.xiaomi#L266
+    if (tags[0x01] != null) { // rbn.xiaomi#L267
+        final int tenths = Math.round((tags[0x01] as Integer) / 100.0) as int // rbn.xiaomi#L268
+        if (this.respondsTo('sendBatteryVoltageEvent')) { // rbn.xiaomi#L269
+            sendBatteryVoltageEvent(tenths) // rbn.xiaomi#L270
+            if (settings.voltageToPercent) { sendBatteryVoltageEvent(tenths, true) } // rbn.xiaomi#L271
+        } // rbn.xiaomi#L272
+        else { logDebug "parseXiaomiLegacyStruct: battery ${tags[0x01]} mV (no battery library included)" } // rbn.xiaomi#L273
+    } // rbn.xiaomi#L274
+    parseXiaomiClusterTags(tags) // rbn.xiaomi#L275
+    if (this.respondsTo('customParseXiaomiLegacyTags')) { customParseXiaomiLegacyTags(tags) } // rbn.xiaomi#L276
+} // rbn.xiaomi#L277
 
-private Map<Integer, Object> decodeXiaomiTags(final String hexString) { // rbn.xiaomi#L278
-    try { // rbn.xiaomi#L279
-        final Map<Integer, Object> results = [:] // rbn.xiaomi#L280
-        final byte[] bytes = HexUtils.hexStringToByteArray(hexString) // rbn.xiaomi#L281
-        new ByteArrayInputStream(bytes).withCloseable { final stream -> // rbn.xiaomi#L282
-            while (stream.available() > 2) { // rbn.xiaomi#L283
-                int tag = stream.read() // rbn.xiaomi#L284
-                int dataType = stream.read() // rbn.xiaomi#L285
-                Object value // rbn.xiaomi#L286
-                if (DataType.isDiscrete(dataType)) { // rbn.xiaomi#L287
-                    int length = stream.read() // rbn.xiaomi#L288
-                    byte[] byteArr = new byte[length] // rbn.xiaomi#L289
-                    stream.read(byteArr, 0, length) // rbn.xiaomi#L290
-                    value = new String(byteArr) // rbn.xiaomi#L291
-                } else { // rbn.xiaomi#L292
-                    int length = DataType.getLength(dataType) // rbn.xiaomi#L293
-                    value = readBigIntegerBytes(stream, length) // rbn.xiaomi#L294
-                } // rbn.xiaomi#L295
-                results[tag] = value // rbn.xiaomi#L296
-            } // rbn.xiaomi#L297
-        } // rbn.xiaomi#L298
-        return results // rbn.xiaomi#L299
-    } // rbn.xiaomi#L300
-    catch (e) { // rbn.xiaomi#L301
-        if (settings.logEnable) { "${device.displayName} decodeXiaomiTags: ${e}" } // rbn.xiaomi#L302
-        return [:] // rbn.xiaomi#L303
-    } // rbn.xiaomi#L304
-} // rbn.xiaomi#L305
+private static BigInteger readBigIntegerBytes(final ByteArrayInputStream stream, final int length) { // rbn.xiaomi#L283
+    final byte[] byteArr = new byte[length] // rbn.xiaomi#L284
+    stream.read(byteArr, 0, length) // rbn.xiaomi#L285
+    BigInteger bigInt = BigInteger.ZERO // rbn.xiaomi#L286
+    for (int i = byteArr.length - 1; i >= 0; i--) { // rbn.xiaomi#L287
+        bigInt |= (BigInteger.valueOf((byteArr[i] & 0xFF) << (8 * i))) // rbn.xiaomi#L288
+    } // rbn.xiaomi#L289
+    return bigInt // rbn.xiaomi#L290
+} // rbn.xiaomi#L291
 
-List<String> refreshXiaomi() { // rbn.xiaomi#L307
-    List<String> cmds = [] // rbn.xiaomi#L308
-    if (cmds == []) { cmds = ['delay 299'] } // rbn.xiaomi#L309
-    return cmds // rbn.xiaomi#L310
-} // rbn.xiaomi#L311
-
-List<String> configureXiaomi() { // rbn.xiaomi#L313
-    List<String> cmds = [] // rbn.xiaomi#L314
-    logDebug "configureXiaomi() : ${cmds}" // rbn.xiaomi#L315
-    if (cmds == []) { cmds = ['delay 299'] } // rbn.xiaomi#L316
-    return cmds // rbn.xiaomi#L317
-} // rbn.xiaomi#L318
-
-List<String> initializeXiaomi() { // rbn.xiaomi#L320
-    List<String> cmds = [] // rbn.xiaomi#L321
-    logDebug "initializeXiaomi() : ${cmds}" // rbn.xiaomi#L322
-    if (cmds == []) { cmds = ['delay 299',] } // rbn.xiaomi#L323
-    return cmds // rbn.xiaomi#L324
+private Map<Integer, Object> decodeXiaomiTags(final String hexString) { // rbn.xiaomi#L298
+    try { // rbn.xiaomi#L299
+        final Map<Integer, Object> results = [:] // rbn.xiaomi#L300
+        final byte[] bytes = HexUtils.hexStringToByteArray(hexString) // rbn.xiaomi#L301
+        new ByteArrayInputStream(bytes).withCloseable { final stream -> // rbn.xiaomi#L302
+            while (stream.available() > 2) { // rbn.xiaomi#L303
+                int tag = stream.read() // rbn.xiaomi#L304
+                int dataType = stream.read() // rbn.xiaomi#L305
+                Object value // rbn.xiaomi#L306
+                if (DataType.isDiscrete(dataType)) { // rbn.xiaomi#L307
+                    int length = stream.read() // rbn.xiaomi#L308
+                    byte[] byteArr = new byte[length] // rbn.xiaomi#L309
+                    stream.read(byteArr, 0, length) // rbn.xiaomi#L310
+                    value = new String(byteArr) // rbn.xiaomi#L311
+                } else { // rbn.xiaomi#L312
+                    int length = DataType.getLength(dataType) // rbn.xiaomi#L313
+                    value = readBigIntegerBytes(stream, length) // rbn.xiaomi#L314
+                } // rbn.xiaomi#L315
+                results[tag] = value // rbn.xiaomi#L316
+            } // rbn.xiaomi#L317
+        } // rbn.xiaomi#L318
+        return results // rbn.xiaomi#L319
+    } // rbn.xiaomi#L320
+    catch (e) { // rbn.xiaomi#L321
+        if (settings.logEnable) { "${device.displayName} decodeXiaomiTags: ${e}" } // rbn.xiaomi#L322
+        return [:] // rbn.xiaomi#L323
+    } // rbn.xiaomi#L324
 } // rbn.xiaomi#L325
 
-void initVarsXiaomi(boolean fullInit=false) { // rbn.xiaomi#L327
-    logDebug "initVarsXiaomi(${fullInit})" // rbn.xiaomi#L328
-} // rbn.xiaomi#L329
+List<String> refreshXiaomi() { // rbn.xiaomi#L327
+    List<String> cmds = [] // rbn.xiaomi#L328
+    if (cmds == []) { cmds = ['delay 299'] } // rbn.xiaomi#L329
+    return cmds // rbn.xiaomi#L330
+} // rbn.xiaomi#L331
 
-void initEventsXiaomi(boolean fullInit=false) { // rbn.xiaomi#L331
-    logDebug "initEventsXiaomi(${fullInit})" // rbn.xiaomi#L332
-} // rbn.xiaomi#L333
+List<String> configureXiaomi() { // rbn.xiaomi#L333
+    List<String> cmds = [] // rbn.xiaomi#L334
+    logDebug "configureXiaomi() : ${cmds}" // rbn.xiaomi#L335
+    if (cmds == []) { cmds = ['delay 299'] } // rbn.xiaomi#L336
+    return cmds // rbn.xiaomi#L337
+} // rbn.xiaomi#L338
 
-List<String> standardAqaraBlackMagic() { // rbn.xiaomi#L335
-    return [] // rbn.xiaomi#L336
+List<String> initializeXiaomi() { // rbn.xiaomi#L340
+    List<String> cmds = [] // rbn.xiaomi#L341
+    logDebug "initializeXiaomi() : ${cmds}" // rbn.xiaomi#L342
+    if (cmds == []) { cmds = ['delay 299',] } // rbn.xiaomi#L343
+    return cmds // rbn.xiaomi#L344
+} // rbn.xiaomi#L345
 
-    List<String> cmds = [] // rbn.xiaomi#L338
-    if (isAqaraTVOC_OLD() || isAqaraTRV_OLD()) { // rbn.xiaomi#L339
-        cmds += ["he raw 0x${device.deviceNetworkId} 0 0 0x8002 {40 00 00 00 00 40 8f 5f 11 52 52 00 41 2c 52 00 00} {0x0000}", 'delay 200',] // rbn.xiaomi#L340
-        cmds += "zdo bind 0x${device.deviceNetworkId} 0x01 0x01 0xFCC0 {${device.zigbeeId}} {}" // rbn.xiaomi#L341
-        cmds += "zdo bind 0x${device.deviceNetworkId} 0x01 0x01 0x0406 {${device.zigbeeId}} {}" // rbn.xiaomi#L342
-        cmds += zigbee.readAttribute(0x0001, 0x0020, [:], delay = 200) // rbn.xiaomi#L343
-        if (isAqaraTVOC_OLD()) { // rbn.xiaomi#L344
-            cmds += zigbee.readAttribute(0xFCC0, [0x0102, 0x010C], [mfgCode: 0x115F], delay = 200) // rbn.xiaomi#L345
-        } // rbn.xiaomi#L346
-        logDebug 'standardAqaraBlackMagic()' // rbn.xiaomi#L347
-    } // rbn.xiaomi#L348
-    return cmds // rbn.xiaomi#L349
-} // rbn.xiaomi#L350
+void initVarsXiaomi(boolean fullInit=false) { // rbn.xiaomi#L347
+    logDebug "initVarsXiaomi(${fullInit})" // rbn.xiaomi#L348
+} // rbn.xiaomi#L349
+
+void initEventsXiaomi(boolean fullInit=false) { // rbn.xiaomi#L351
+    logDebug "initEventsXiaomi(${fullInit})" // rbn.xiaomi#L352
+} // rbn.xiaomi#L353
+
+List<String> standardAqaraBlackMagic() { // rbn.xiaomi#L355
+    return [] // rbn.xiaomi#L356
+
+    List<String> cmds = [] // rbn.xiaomi#L358
+    if (isAqaraTVOC_OLD() || isAqaraTRV_OLD()) { // rbn.xiaomi#L359
+        cmds += ["he raw 0x${device.deviceNetworkId} 0 0 0x8002 {40 00 00 00 00 40 8f 5f 11 52 52 00 41 2c 52 00 00} {0x0000}", 'delay 200',] // rbn.xiaomi#L360
+        cmds += "zdo bind 0x${device.deviceNetworkId} 0x01 0x01 0xFCC0 {${device.zigbeeId}} {}" // rbn.xiaomi#L361
+        cmds += "zdo bind 0x${device.deviceNetworkId} 0x01 0x01 0x0406 {${device.zigbeeId}} {}" // rbn.xiaomi#L362
+        cmds += zigbee.readAttribute(0x0001, 0x0020, [:], delay = 200) // rbn.xiaomi#L363
+        if (isAqaraTVOC_OLD()) { // rbn.xiaomi#L364
+            cmds += zigbee.readAttribute(0xFCC0, [0x0102, 0x010C], [mfgCode: 0x115F], delay = 200) // rbn.xiaomi#L365
+        } // rbn.xiaomi#L366
+        logDebug 'standardAqaraBlackMagic()' // rbn.xiaomi#L367
+    } // rbn.xiaomi#L368
+    return cmds // rbn.xiaomi#L369
+} // rbn.xiaomi#L370
 // ~~~~~ end include rbn.xiaomi ~~~~~
 
 // ~~~~~ start include rbn.button ~~~~~

@@ -16,7 +16,8 @@ library(
  *  for the specific language governing permissions and limitations under the License.
  *
  *  Forked from https://github.com/kkossev/Hubitat (Libraries/xiaomiLib.groovy) at commit 0bf47407.
- *  Modified for the rbn namespace: identity changes only.
+ *  Modified for the rbn namespace: identity; parseXiaomiLegacyStruct() decodes the old-generation Basic-cluster 0xFF01/0xFF02
+ *  struct into battery events and offers its tags to the driver through customParseXiaomiLegacyTags().
  *
  * ver. 1.0.0  2023-09-09 kkossev  - added xiaomiLib
  * ver. 1.0.1  2023-11-07 kkossev  - (dev. branch)
@@ -254,6 +255,25 @@ public void parseXiaomiClusterSingeTag(final Integer tag, final Object value) {
         default:
             logDebug "${funcName} unknown tag: 0x${intToHexStr(tag, 1)}=${value}"
     }
+}
+
+// Basic cluster 0xFF01/0xFF02 on old-generation Xiaomi devices (no 0x0001, no 0xFCC0): the same tag/type/value list as
+// 0xFCC0:0x00F7, sent on the device's own check-in. Routed here from rbn.common's standardParseBasicCluster().
+void parseXiaomiLegacyStruct(final Map descMap) {
+    String hex = (descMap.value ?: '') as String
+    if (!hex.startsWith('0121') && hex.length() > 6 && hex.substring(2).startsWith('0121')) { hex = hex.substring(2) }    // leading length byte
+    final Map<Integer, Object> tags = decodeXiaomiTags(hex)
+    logDebug "parseXiaomiLegacyStruct: 0x${descMap.attrId} tags=${tags}"
+    if (tags[0x01] != null) {
+        final int tenths = Math.round((tags[0x01] as Integer) / 100.0) as int
+        if (this.respondsTo('sendBatteryVoltageEvent')) {
+            sendBatteryVoltageEvent(tenths)
+            if (settings.voltageToPercent) { sendBatteryVoltageEvent(tenths, true) }
+        }
+        else { logDebug "parseXiaomiLegacyStruct: battery ${tags[0x01]} mV (no battery library included)" }
+    }
+    parseXiaomiClusterTags(tags)
+    if (this.respondsTo('customParseXiaomiLegacyTags')) { customParseXiaomiLegacyTags(tags) }
 }
 
 /**
