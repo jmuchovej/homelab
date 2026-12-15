@@ -66,6 +66,24 @@ The driver announces 12 buttons; buttons 1–3 are the device's own numbering, a
   `released` does not fire `hubitat_event` — the integration only re-fires pushed, held, and double-tapped — so trigger on the button's event entity (`event_type: released`) instead.
   Maker API subscribes to a device's attributes when the app is saved, so after a driver first gains buttons, open the Maker API app and press Done, or no button event leaves the hub.
 
+## Old-generation Xiaomi sensors (Aqara MCCGQ11LM, WSDCGQ11LM)
+
+`Aqara Door and Window Sensor (MCCGQ11LM)` (`lumi.sensor_magnet.aq2`) and `Aqara Temperature and Humidity Sensor (WSDCGQ11LM)` (`lumi.weather`) are sleepy end devices.
+They take no configuration, answer reads only while awake, and check in roughly every 50 minutes with the Xiaomi `0xFF01` struct, which carries the battery voltage.
+
+1. **Select the driver, set Healthcheck Interval to Every 1 Hour, and Save Preferences.** A driver swap creates no preference rows, so no health check is scheduled until this one save; the log line `scheduling health check every 60 minutes by Activity check method` is the proof.
+2. **Press the sensor's button.** It wakes the sensor, which sends its model report with the struct inside; `batteryVoltage` and `battery` appear then. Before the first press or check-in there is no battery value from this driver.
+
+- **Battery** arrives with every check-in and every button press, nothing in between.
+- **`refresh`** is answered only while the sensor is awake: press its button, then Refresh within a second or two. A refresh to a sleeping sensor goes unanswered with nothing in the log; the "no response received (sleepy device or offline?)" warning follows Ping, not Refresh.
+- **`configure`** sends nothing; the log says "no commands defined".
+- **Health** uses the activity check: any message counts, and `healthStatus` turns `offline` after three missed checks, three to four hours after the last message. Do not switch the method to polling; a sleeping sensor never answers a poll.
+- **Contact** comes from the On/Off cluster as each door event happens; the contact value inside the struct corrects a missed event at the next check-in.
+- **Pressure** is in hPa. The built-in driver reported kPa, so Home Assistant's unit changes with the swap.
+- **Temperature Offset** is added after conversion to the hub's scale. The button alone sends no reading; a reading follows a change or a refresh while awake.
+- **Reporting intervals** appear under Advanced Options but are never written to the sensor: the minimum only spaces temperature and humidity events on the hub, and the maximum does nothing.
+- **A sensor that has dropped off the network** (absent from the hub's Zigbee routing table) needs a fresh CR2032 and a re-pair: start Zigbee discovery, hold the button about 5 s until it blinks blue three times, then short-press it every 2 s or so for half a minute to keep it awake through the join. It rejoins its existing device record and keeps the driver.
+
 ## Commands
 
 All of these are `uv run --package hubitat -m hubitat <command>` at the repository root; the `just` recipes just save the typing.
@@ -109,18 +127,21 @@ Do not read "compiles" as "works".
 | `level`     | runtime-verified | VZM31-SN | 2026-10-02 |
 | `meter`     | runtime-verified | VZM31-SN | 2026-10-02 |
 | `reporting` | runtime-verified | VZM31-SN | 2026-10-02 |
-| `xiaomi`    | runtime-verified | Cube     | 2026-10-02 |
+| `xiaomi`    | runtime-verified | Cube, MCCGQ11LM, WSDCGQ11LM | 2026-10-02, 2026-12-15 |
 | `button`    | runtime-verified | Cube, VZM31-SN | 2026-10-02, 2026-12-14 |
 | `battery`   | runtime-verified | Cube     | 2026-10-02 |
-| `temperature` | compile-verified | —      | 2026-12-15 |
-| `humidity`  | compile-verified | —        | 2026-12-15 |
+| `temperature` | runtime-verified | WSDCGQ11LM | 2026-12-15 |
+| `humidity`  | runtime-verified | WSDCGQ11LM | 2026-12-15 |
 
 What the VZM31-SN run exercised: driver swap, `refresh` as a single dispatch of four reads, `on`/`off` from the hub, paddle on/off and hold-to-dim as physical events, power (÷10) and energy (÷100) against the raw hex, and Inovelli's private cluster logged as unknown with no error.
 Not exercised: `setLevel` from the hub, because the test switch drives a non-dimmable load; physical level events were seen.
 The 0.2.0 unit run (2026-10-03, device 5 with two Hue bulbs in group 33) added: parameters read into preferences and written only on change, `configure` installing the hub reporting bindings and nothing else, `bindGroup`/`readBindings` with the table read back, paddle control of the bulbs with the hub powered off, Home Assistant driving the group with the switch's bar following, and a double-tap arriving as a quiet scene command.
 The 0.3.0 scene-button run (2026-12-14, device 51) added: 12 buttons and the four supported values announced before any press, Configure leaving an `EP2 0xFC31` binding to the hub beside the unit's group bindings and writing no parameter, and one physical event per gesture — down 1× `pushed 1`, up 1× `pushed 2`, config 1× `pushed 3`, up 2× `doubleTapped 2`, up hold and let go `held 2` then `released 2`, down 3× `pushed 4`, up 4× `pushed 8`, config 5× `pushed 12` — with no warning or error and the paddle still switching and dimming the bulbs.
 What the Cube run exercised, on two paired T1 Pros: pairing onto the driver by fingerprint, Configure as a single dispatch, flip → `pushed`, shake → `doubleTapped`, rotate left → `held`, rotate right → `released`, throw and pick-up as `action` values, `sideUp` tracking, and `battery`/`batteryVoltage` reports parsed from the Xiaomi `0xFCC0` cluster.
-A driver is validated only for the behaviour its row's libraries were exercised on; the Inovelli dimmer driver covers `common`, `switch`, `level`, `meter`, `reporting`, `button`, and the Aqara Cube driver covers `common`, `switch`, `xiaomi`, `button`, `battery`.
+The old-generation Xiaomi run (2026-12-14/15, device 61 on the MCCGQ11LM driver, device 28 on the WSDCGQ11LM driver) exercised: the `0xFF01` struct decoded in both arrival forms — inside the button-press model report and as a report's primary attribute, the periodic form — into `batteryVoltage` 3.0 V and `battery` 80 %, with unknown tags at debug and the boolean contact tag matching `contact`; `contact` open and closed from the On/Off cluster as physical events; temperature, humidity, and pressure (raw `0x03E6`, 998 hPa) from the standard clusters with the temperature offset applied in °F and the struct's duplicate readings ignored; `refresh` as one dispatch (one read on the contact sensor, three on the weather sensor) and `configure` sending nothing; the 1-hour activity health check scheduled on Save Preferences, and device 28 turning `offline` about four hours after its last message; on device 61 at a 2-minute interval with the battery out, three missed checks and `offline` 7½ minutes after the save, with no ping or read sent, and `online` again on the first message after the battery went back.
+Not observable: a read to a sleeping sensor, which goes unanswered by design, so `refresh` was confirmed only as sent, or as answered within seconds of a button press.
+The run found and fixed two decoder faults before release: upstream's TLV reader length-prefixed boolean tags, and the periodic report's struct reaches the driver as characters and is now read from `raw`.
+A driver is validated only for the behaviour its row's libraries were exercised on; the Inovelli dimmer driver covers `common`, `switch`, `level`, `meter`, `reporting`, `button`, the Aqara Cube driver covers `common`, `switch`, `xiaomi`, `button`, `battery`, the MCCGQ11LM driver covers `common`, `xiaomi`, `battery`, and the WSDCGQ11LM driver covers `common`, `xiaomi`, `battery`, `temperature`, `humidity`.
 
 ## Attribution
 
@@ -133,7 +154,7 @@ Per Apache-2.0 §4 those in-file notices are the authoritative record; this tabl
 | `libraries/common.groovy`                            | `Libraries/commonLib.groovy`                         | `0bf47407` | yes — Tuya path removed; identity                          |
 | `libraries/switch.groovy`                            | `Libraries/onOffLib.groovy`                          | `0bf47407` | yes — Tuya `0xEF00` switch branch removed; identity        |
 | `libraries/battery.groovy`                           | `Libraries/batteryLib.groovy`                        | `0bf47407` | yes — `isTuya()` branch and Tuya helpers removed; identity |
-| `libraries/xiaomi.groovy`                            | `Libraries/xiaomiLib.groovy`                         | `0bf47407` | identity only                                              |
+| `libraries/xiaomi.groovy`                            | `Libraries/xiaomiLib.groovy`                         | `0bf47407` | yes — `0xFF01`/`0xFF02` struct decoder; TLV reader length-prefixes only strings; identity |
 | `libraries/button.groovy`                            | `Libraries/buttonLib.groovy`                         | `0bf47407` | identity only                                              |
 | `libraries/level.groovy`                             | `Libraries/levelLib.groovy`                          | `0bf47407` | identity only                                              |
 | `libraries/meter.groovy`                             | `Libraries/energyLib.groovy`                         | `0bf47407` | identity only                                              |
