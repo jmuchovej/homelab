@@ -18,7 +18,7 @@ Facts that shape the approach, read from the forked libraries, the upstream chec
   The built-in driver's state on device 36 shows the device is hue/saturation-native (`hexColor.currentHue`/`currentSaturation`, `xyOnly: false`), a colour-temperature range of 2000–6535 K, and `groups: ["2700"]` — little-endian `0x0027` = 39, which is the `Group_39` DNI of group device 52 (Groups-app child 39).
   Device 36 is a member of that group; device 35 is not; the group device's type is `Group Dimmer`.
   Device 36 last spoke 2026-09-30, device 35 2026-06-02 (unmounted for a period, reconnected 2026-10-05), yet on 2026-10-06 both are in the hub's neighbour table (LQI 196 and 187, age 3): powered, joined, routing, and silent.
-  Device 35 has no current states at all, so the built-in driver never polled it successfully either.
+  Device 35 had no current states at all on 2026-10-06, so the built-in driver had never polled it successfully either; by 2026-12-15 it held states from 2026-10-14 to 2026-11-20 and had dropped out of the neighbour table to an active route through another router.
 - **Upstream's TS0505B driver** (`Tuya Advanced Zigbee RGBW Bulb`, standalone, not on the libraries) is the reference for the Tuya knobs only: power restore = `0x0006:0x4003` ENUM8 plus `0x0300:0x4010` UINT16 `0xFFFF`; do-not-disturb = `zigbee.command(0x0300, 0xFA, …, '00' | '01')`.
   Its reporting block is Philips-Hue residue and is **not** a template: it enables reporting for hue and saturation only, and sets on/off, level, XY, and colour-temperature reporting to a `0xFFFF` maximum, i.e. off.
   It also declares an `endpointId F2 … model unknown manufacturer unknown` trap fingerprint.
@@ -90,33 +90,37 @@ One fingerprint: `profileId 0104, endpointId 01, model TS0505B, manufacturer _TZ
 Upstream's `endpointId F2` trap fingerprint is **not** copied: it claims every device the F2 bug mangles, which is a support measure for a public driver, not for two strips whose records already show endpoint `01`.
 Rejected: `btf-lighting-lm052` (the brand's full name, but not what anyone types, and it breaks the vendor-model pattern); adding other manufacturers' TS0505B fingerprints (unverified hardware).
 
-### D7. `DEVICE_TYPE 'Bulb'`; preferences come from the libraries plus two of the driver's own
+### D7. `DEVICE_TYPE 'Bulb'`; preferences come from the libraries plus one of the driver's own
 
 `'Bulb'` matches `deviceType`, the upstream colour driver, and the preference gates in `switch` and `level`.
 `level`'s transition preferences (`levelUpTransition`, `levelDownTransition`, `levelChangeRate`) render as upstream renders them; whether `setLevelBulb` honours them is upstream's business and not changed here.
-The driver adds `powerRestore` (`0x00` off, `0x01` on, `0xFF` last state) and `doNotDisturb` (`0`/`1`) as enums, both without a `defaultValue` so a blank preference means "never set" (D8).
+The driver adds `doNotDisturb` (`0`/`1`) as an enum without a `defaultValue`, so a blank preference means "never set" (D8).
 No `enableReporting` toggle: reporting is what `configure` does; if the device turns out not to honour it, that is a finding to record (Risks), not a preference to pre-empt.
 
-### D8. Device is the source of truth for the two knobs; `configure` writes neither
+### D8. Do-not-disturb is sent only on change; there is no power-restore preference
 
-`customRefresh` includes a read of `0x0006:0x4003`; the parser (a `customParseOnOffCluster` that handles `attrId 4003` and delegates everything else to `standardParseOnOffCluster`) sets `settings.powerRestore` via `device.updateSetting` and `state.powerRestore`.
-`customUpdated` writes `0x4003` and `0x0300:0x4010 = 0xFFFF` only when `settings.powerRestore` differs from `state.powerRestore`, then reads `0x4003` back; it sends `0x0300` command `0xFA` only when `settings.doNotDisturb` differs from `state.doNotDisturb`, then records the sent value and time in state — the command has no read-back, so state is the best record there is and the README says so.
+`customUpdated` sends `0x0300` command `0xFA` only when `settings.doNotDisturb` differs from `state.doNotDisturb`, then records the sent value and time in state — the command has no read-back, so state is the best record there is and the README says so.
 `customConfigureDevice` returns reporting configuration and the one-time capability/range reads (D9) and nothing else.
-Rationale: the VZM31-SN pattern; a strip configured by hand once is never reset by a click, and a blank preference is never written.
-`device.updateSetting` needs the settings row to exist, so the README's "Save Preferences once, then refresh" step applies to this driver too.
-Rejected: writing both on every save (upstream's `configure` does, and it also runs on install) and applying defaults on `configure`.
+Rationale: a strip configured by hand once is never reset by a click, and a blank preference is never sent.
+Outcome (2026-12-15, device 36): the planned power-restore preference on `0x0006:0x4003` (read on refresh, written on change with `0x0300:0x4010 = 0xFFFF`, the VZM31-SN device-is-truth pattern) was dropped, because the device answers Unsupported Attribute (`0x86`) for `0x4003`, and for Tuya's `0x0006:0x8002` when probed.
+The power-restore behaviour of this manufacturer code, if it has one, is not on the standard clusters.
+Rejected: sending DND on every save (upstream's `configure` does, and it also runs on install).
 
-### D9. Reporting is configured in `customConfigureDevice`, one dispatch, for the attributes the parser handles
+### D9. Reporting is configured in `customConfigureDevice`, one dispatch, for the attributes that decide state
 
-`0x0006:0x0000` BOOLEAN (min 0, max 300), `0x0008:0x0000` UINT8 (1, 300, delta 1), and `0x0300` `0x0000` UINT8, `0x0001` UINT8, `0x0003` UINT16, `0x0004` UINT16, `0x0007` UINT16, `0x0008` ENUM8 (1, 300, delta 1 where applicable), followed by reads of `0x0300:0x400A` (colour capabilities) and `0x400B`/`0x400C` (colour-temperature range, into `state.ct`).
+`0x0006:0x0000` BOOLEAN (min 0, max 300), `0x0008:0x0000` UINT8 (1, 300, delta 1), and `0x0300` `0x0000` UINT8, `0x0001` UINT8, `0x0003` UINT16, `0x0004` UINT16, `0x0007` UINT16, `0x0008` ENUM8 (1, 300, delta 1 where applicable), followed by reads of `0x0300:0x400A` (colour capabilities) and `0x400B`/`0x400C` (colour-temperature range, into `state.ct.minMireds`/`maxMireds`; the built-in driver leaves kelvin under `state.ct.min`/`max`).
 XY is included although D4 does not send it, because a group command or another controller may put the device in XY mode and the hub should still learn the result.
+Outcome (2026-12-15, device 36): the device accepts seven entries and refuses colour mode with `0x89` Insufficient Space; switching X/Y reporting off (maximum `0xFFFF`) returned Success but freed no entry.
+So colour mode comes from the commands instead: `setColor` and `setColorTemperature` set `colorMode` (`RGB`, `CT`) from the command they send and queue a read of `0x0300:0x0008` behind it, which confirms or corrects it about 2 s later.
+Every colour change in this setup goes through those commands (Home Assistant through Maker API; group device 52 is a Group Dimmer, on/off and level only); a change from a controller that bypasses the hub would leave `colorMode` stale until the next colour command or `refresh`.
+The colour-mode reporting request stays in `configure` for devices with room for it; on the LM052 it is one recorded warning.
 The 300 s maximum is the keep-alive that stops the hub marking a powered strip `INACTIVE`.
 Rationale: the built-in driver's symptom is state that never changes until polled; reporting on exactly the attributes the parser turns into events is the smallest fix.
 Rejected: upstream's block (Hue residue; disables most of this), and `rgbLib`'s `colorControlConfig` (XY only).
 
 ### D10. `customRefresh` is one dispatch
 
-`zigbee.onOffRefresh()` + `zigbee.levelRefresh()` + one multi-attribute read of `0x0300` `[0x0000, 0x0001, 0x0003, 0x0004, 0x0007, 0x0008]` + `readAttribute(0x0006, 0x4003)`, returned as one list; `common.refresh()` sends it once and the dispatcher fans the multi-attribute response out per attribute (D2).
+`zigbee.onOffRefresh()` + `zigbee.levelRefresh()` + one multi-attribute read of `0x0300` `[0x0000, 0x0001, 0x0003, 0x0004, 0x0007, 0x0008]`, returned as one list; `common.refresh()` sends it once and the dispatcher fans the multi-attribute response out per attribute (D2).
 `refreshRGB`'s `state` resets (`colorChanged`, `colorXReported`, `colorYReported`, `cmds`) are kept so a refresh starts a clean XY accumulation.
 
 ### D11. Group membership is proven functionally, not read by the driver
@@ -134,7 +138,7 @@ Rejected: a `0.1.1` bump after validation as in the VZM31-SN precedent — that 
 
 ### D13. Commits land per task group
 
-`feat(hubitat): route 0x0300 through the cluster registry` (`common` plus the regenerated Cube and VZM31-SN bundles, which inline it), `feat(hubitat): color library and BTF LM052 driver` (library, driver, its bundle, manifest, index), `docs(hubitat): colour library and LM052` (README, AGENTS), and `chore(openspec): record hubitat-color-lights results`; hub-only groups produce no commit.
+`feat(hubitat): route 0x0300 through the cluster registry` (`common` plus the regenerated Cube, VZM31-SN, MCCGQ11LM, and WSDCGQ11LM bundles, which inline it), `feat(hubitat): color library and BTF LM052 driver` (library, driver, its bundle, manifest, index), `docs(hubitat): colour library and LM052` (README, AGENTS), and `chore(openspec): record hubitat-color-lights results`; hub-only groups produce no commit.
 Each commit is by explicit fileset, since the sibling change is editing `common`, README, and AGENTS in the same workspace.
 
 ## Risks / Trade-offs
@@ -143,8 +147,10 @@ Each commit is by explicit fileset, since the sibling change is editing `common`
 - [The device reports in XY after a group command and the hub's hue/saturation come from the lossy conversion] → Accepted: XY reports are converted and the deviation is rounding-sized; hub-initiated colour stays HS (D4).
 - [Colour-temperature range differs from the built-in driver's 2000–6535 K] → Read from `0x400B`/`0x400C` on `configure`, clamped; fallback range is the ZCL common one.
 - [A `zigbee.*` helper assumed by the fork does not exist on Hubitat] → Commands are built with `zigbee.command`/`readAttribute`/`writeAttribute`/`configureReporting` only, all already used by the forked libraries; `probe` and `push` catch anything else before a device is touched.
+  Outcome: they do not catch a missing overload, since Groovy resolves `zigbee.*` calls at runtime — `zigbee.levelConfig(1, 300, 1)` compiled and then threw `MissingMethodException` on the first `configure`, and was replaced with `configureReporting`.
 - [`state.cmds` shared between `level` and `color`] → Deliberate upstream batching; the fork keeps both scheduled-method names so a `setColor` with level still leaves as one dispatch.
-- [Removing the `0x0300` patches changes `common` for every driver] → All bundles are regenerated and the Cube and VZM31-SN drivers re-pushed; neither device sends `0x0300`, so the only visible change is that a stray `0x0300` frame would now warn "missing handler" instead of being swallowed.
+  Outcome (2026-12-15, device 35): one dispatch is not one moment — `zigbee.setLevel()` and `zigbee.command()` default to a 2 s delay after each command, so the colour landed 2 s after the level and its report 3.5 s after the request; the library now builds Move to Level itself and gives every level and colour command a 200 ms delay (report within about 1.3 s).
+- [Removing the `0x0300` patches changes `common` for every driver] → All bundles are regenerated and the Cube, VZM31-SN, MCCGQ11LM, and WSDCGQ11LM drivers re-pushed; none of those devices sends `0x0300`, so the only visible change is that a stray `0x0300` frame would now warn "missing handler" instead of being swallowed.
 - [The Groups app does not re-join the strip after the driver swap] → D11's recovery, then a recorded finding.
 - [Device 35 answers nothing even after `configure`] → It is a neighbour with good LQI, so silence after reporting is configured is a device finding (recorded, with the raw configure-reporting responses), not a mesh problem; the orphan recipe in `hubitat/AGENTS.md` applies only if it ever leaves the neighbour table.
 - [`_TZB210_tmi0rihb`'s cluster list cannot be learned] → The fingerprint still matches on model and manufacturer; the generic list is used and the gap noted in the driver header.
@@ -155,8 +161,8 @@ Each commit is by explicit fileset, since the sibling change is editing `common`
 ## Migration Plan
 
 1. Repo: `common` (map entry, two patch removals, provenance), `color` library, driver, manifest, index; `just hubitat bundle`, `check`, `probe`; `push` all three drivers; commits for the first two groups.
-2. Hub, both strips: confirm each is still in `/hub/zigbee/getChildAndRouteInfo`'s neighbour table (both were on 2026-10-06) and record the LQI.
-3. Hub, device 36: record the built-in driver's settings; select ours; Save Preferences once untouched; `refresh`; `configure`; operate from the page (on/off, level, colour, colour temperature); set it from Home Assistant and from the group device and watch reports; power-cycle it and watch power restore; set DND and power restore through preferences; record log excerpts.
+2. Hub, both strips: confirm each is still on the mesh in `/hub/zigbee/getChildAndRouteInfo`, as a neighbour (both were on 2026-10-06; record the LQI) or as an active route through another router (35 on 2026-12-15).
+3. Hub, device 36: record the built-in driver's settings; select ours; Save Preferences once untouched; `refresh`; `configure`; operate from the page (on/off, level, colour, colour temperature); set it from Home Assistant and from the group device and watch reports; power-cycle it and watch it come back and report; set DND through preferences; record log excerpts.
    Rollback at any point: reselect `Advanced Zigbee RGBW Bulb`; the configured reporting persists on the device and is harmless to the built-in driver.
 4. Hub, device 35: the same, with the extra check that its first `refresh` populates every attribute from nothing.
 5. Repo: README (status row, attribution row, a short LM052 section), AGENTS, release commit at `0.1.0`; the user pushes; HPM Match Up adopts the driver.

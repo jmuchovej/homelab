@@ -76,50 +76,45 @@ It SHALL treat cluster `0xEF00` as unknown.
 
 ### Requirement: Reporting configuration and refresh are each one dispatch
 
-`configure` on the LM052 driver SHALL send, as one dispatch, attribute-reporting configuration for on/off, level, hue, saturation, colour X, colour Y, colour temperature, and colour mode, plus reads of the device's colour capabilities and colour-temperature range, and SHALL write no preference-backed attribute and send no manufacturer-specific command.
-`refresh` SHALL send, as one dispatch, reads of on/off, level, the colour attributes above, and the power-restore attribute.
+`configure` on the LM052 driver SHALL send, as one dispatch, attribute-reporting configuration for on/off, level, hue, saturation, colour X, colour Y, colour temperature, and colour mode, plus reads of the device's colour capabilities and colour-temperature range, and SHALL write no attribute and send no manufacturer-specific command.
+`refresh` SHALL send, as one dispatch, reads of on/off, level, and the colour attributes above.
+A colour or colour-temperature command SHALL set `colorMode` from the command it sends and read the device's colour mode back in the same dispatch, so `colorMode` is right even on a device that refuses to report it.
 
 #### Scenario: Configure is one dispatch with no writes
 
 - **WHEN** `configure` is pressed with debug logging on
-- **THEN** exactly one `sendZigbeeCommands: sent cmd=` line appears, it contains Configure Reporting for `0x0006`, `0x0008`, and the six `0x0300` attributes, and it contains no write to `0x4003`, no write to `0x4010`, and no `0x0300` command `0xFA`
+- **THEN** exactly one `sendZigbeeCommands: sent cmd=` line appears, it contains Configure Reporting for `0x0006`, `0x0008`, and the six `0x0300` attributes, and it contains no attribute write and no `0x0300` command `0xFA`
 
-#### Scenario: Refresh is one dispatch covering state and power restore
+#### Scenario: Colour mode follows commands without reporting
+
+- **WHEN** `setColorTemperature(4000)` and then `setColor([hue: 66, saturation: 100])` are sent to a strip that refused colour-mode reporting
+- **THEN** each dispatch ends with a read of `0x0300:0x0008`, `colorMode` reads `CT` and then `RGB`, and `colorName` names a white temperature and then a colour
+
+#### Scenario: Refresh is one dispatch covering state
 
 - **WHEN** `refresh` is pressed with debug logging on
-- **THEN** exactly one `sendZigbeeCommands: sent cmd=` line appears for it, its list reads `0x0006:0x0000`, `0x0008:0x0000`, the `0x0300` attributes `0x0000`, `0x0001`, `0x0003`, `0x0004`, `0x0007`, `0x0008`, and `0x0006:0x4003`, and the corresponding events follow
+- **THEN** exactly one `sendZigbeeCommands: sent cmd=` line appears for it, its list reads `0x0006:0x0000`, `0x0008:0x0000`, and the `0x0300` attributes `0x0000`, `0x0001`, `0x0003`, `0x0004`, `0x0007`, `0x0008`, and the corresponding events follow
 
 #### Scenario: Reporting makes state stick
 
 - **WHEN** `configure` has run once and the strip is afterwards changed from Home Assistant
 - **THEN** the hub's `switch`, `level`, and colour attributes update from reports and the device does not fall to `INACTIVE` while powered
 
-### Requirement: Power-restore and do-not-disturb are preferences the device owns
+### Requirement: Do-not-disturb is a preference sent only on change
 
-The LM052 driver SHALL expose a power-restore preference (off, on, last state) backed by the standard On/Off attribute `0x4003`, and a do-not-disturb preference backed by Tuya's manufacturer-specific command `0xFA` on the Color Control cluster, and SHALL expose no Tuya datapoint surface.
-`refresh` SHALL read `0x4003` and set the preference to the value the device reports.
-Saving preferences SHALL write `0x4003` (and set `0x0300:0x4010` to `0xFFFF`) only when the power-restore preference differs from the last value read, and SHALL read it back; it SHALL send the `0xFA` command only when the do-not-disturb preference differs from the last value sent, recording what was sent, since the device offers no read-back for it.
-`configure` SHALL write neither.
-
-#### Scenario: Power restore reflects the device
-
-- **WHEN** a strip whose power-restore behaviour is "last state" is moved onto the driver, preferences are saved once untouched, and `refresh` is pressed
-- **THEN** the power-restore preference shows "last state" and the log contains no write to `0x4003`
-
-#### Scenario: Only a changed power-restore is written
-
-- **WHEN** the user changes power restore to "on" and saves preferences
-- **THEN** the log shows one write of `0x4003`, one write of `0x0300:0x4010`, one read of `0x4003`, and no `0xFA` command
+The LM052 driver SHALL expose a do-not-disturb preference backed by Tuya's manufacturer-specific command `0xFA` on the Color Control cluster, and SHALL expose no Tuya datapoint surface and no power-restore preference, since the device answers Unsupported Attribute for both the standard `0x0006:0x4003` and Tuya's `0x0006:0x8002`.
+Saving preferences SHALL send the `0xFA` command only when the do-not-disturb preference differs from the last value sent, recording what was sent, since the device offers no read-back for it.
+`configure` SHALL NOT send it.
 
 #### Scenario: Do-not-disturb is one standard-cluster command
 
 - **WHEN** the user enables do-not-disturb and saves preferences
-- **THEN** the log shows exactly one `0x0300` command `0xFA` with payload `01`, no frame on `0xEF00`, and no write to `0x4003`; saving again without change sends nothing
+- **THEN** the log shows exactly one `0x0300` command `0xFA` with payload `01` and no frame on `0xEF00`; saving again without change sends nothing
 
-#### Scenario: Configure writes neither preference
+#### Scenario: Configure does not send do-not-disturb
 
-- **WHEN** `configure` is pressed on a strip with power restore "on" and do-not-disturb enabled
-- **THEN** no `0x4003` write and no `0xFA` command appear in the log, and the strip still restores to "on" after a power cycle
+- **WHEN** `configure` is pressed on a strip with do-not-disturb enabled
+- **THEN** no `0xFA` command appears in the log
 
 ### Requirement: The colour library's validation and provenance are recorded
 
@@ -129,7 +124,7 @@ Saving preferences SHALL write `0x4003` (and set `0x0300:0x4010` to `0xFFFF`) on
 #### Scenario: Status matrix after the strip run
 
 - **WHEN** the LM052 validation has completed on one strip
-- **THEN** the README lists `color` as runtime-verified on the LM052 with the date, and the eight existing rows are unchanged
+- **THEN** the README lists `color` as runtime-verified on the LM052 with the date, and the ten existing rows are unchanged
 
 #### Scenario: Attribution names both sources
 
