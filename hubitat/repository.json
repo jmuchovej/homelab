@@ -34,6 +34,14 @@
       "location": "https://raw.githubusercontent.com/jmuchovej/homelab/main/hubitat/drivers/aqara-wsdcgq11lm/packageManifest.json",
       "description": "Aqara Temperature and Humidity Sensor (lumi.weather) on the rbn Zigbee libraries: temperature, humidity, pressure in hPa, battery from the legacy Xiaomi struct, and activity-based health status.",
       "tags": ["Zigbee", "Temperature & Humidity"]
+    },
+    {
+      "id": "acd6977b-2307-44fa-a919-028092018f4c",
+      "name": "BTF LED Strip Controller (LM052)",
+      "category": "Control",
+      "location": "https://raw.githubusercontent.com/jmuchovej/homelab/main/hubitat/drivers/btf-lm052/packageManifest.json",
+      "description": "BTF Lighting LM052 RGB+CCT strip controller (Tuya TS0505B) on the rbn Zigbee libraries: on/off, dimming, colour, real colour temperature, attribute reporting, and do-not-disturb.",
+      "tags": ["Zigbee", "Lights & Switches"]
     }
   ]
 }

@@ -14,9 +14,11 @@ The `rbn` libraries have no colour library at all — `common` carries `0x0300` 
   The provenance line in `common` grows one clause.
 - A driver `hubitat/drivers/btf-lm052/btf-lm052.groovy`, `BTF LED Strip Controller (LM052)` in namespace `rbn`, `DEVICE_TYPE 'Bulb'`, built on `rbn.common`, `rbn.switch`, `rbn.level`, `rbn.color`, with a fingerprint for model `TS0505B` manufacturer `_TZB210_tmi0rihb`, version `0.1.0`.
   The untracked one-line stub at `hubitat/drivers/btf-lighting-lm052/` is removed in its favour.
-- The driver owns the two Tuya-specific knobs as preferences written on Save Preferences only when changed, after the VZM31-SN's device-is-truth pattern: **power restore** through the standard On/Off attribute `0x4003` (read back after write) plus `0x0300:0x4010` set to `0xFFFF`, and **do not disturb** through Tuya's manufacturer-specific command `0xFA` on the standard Color Control cluster.
+- The driver owns **do not disturb** as a preference sent on Save Preferences only when changed, through Tuya's manufacturer-specific command `0xFA` on the standard Color Control cluster.
   That command is a deliberate, device-specific Tuya addition on a standard cluster; it is **not** the stripped `0xEF00` datapoint path and reintroduces none of it.
-- `customConfigureDevice()` configures attribute reporting for on/off, level, hue, saturation, colour XY, colour temperature, and colour mode as one dispatch, and `customRefresh()` reads the same set plus the power-restore attribute as one dispatch — the two things that make hub state stop going stale.
+  A power-restore preference on `0x0006:0x4003` was planned and dropped in validation: the device answers Unsupported Attribute for it and for Tuya's `0x0006:0x8002`.
+- `customConfigureDevice()` configures attribute reporting for on/off, level, hue, saturation, colour XY, colour temperature, and colour mode as one dispatch, and `customRefresh()` reads the same set as one dispatch — the two things that make hub state stop going stale.
+  The device's reporting table holds seven entries and refuses colour mode, so colour commands set `colorMode` themselves and read it back.
   Group membership is not read by the driver (no library parses the Groups cluster); it is proven by driving the group device and watching the strip.
 - HPM manifest with a fresh `uuidgen` id, a `repository.json` entry, the committed bundle, `just hubitat check` green, README validation-status and attribution rows, and `hubitat/AGENTS.md` rules for colour dispatch and for the DND command.
 - Validation on device 36 with Live Logs open, then the same on device 35, which is the better test of the reporting claim: it has no stored state for the built-in driver to have polled, so every attribute it shows afterwards came from a report or a refresh we sent.
@@ -35,7 +37,7 @@ The `rbn` libraries have no colour library at all — `common` carries `0x0300` 
 ## Impact
 
 - **Hub-side, device 36**: moved from the built-in driver to ours for validation and kept there if it passes.
-  It loses the built-in driver's per-command transition-time preferences (ours come from `level`) and gains reporting, power-restore, and DND.
+  It loses the built-in driver's per-command transition-time preferences (ours come from `level`) and gains reporting and DND.
   Rollback is reselecting `Advanced Zigbee RGBW Bulb`; the device holds its own settings, so nothing needs re-entering.
 - **Hub-side, device 35**: the same as 36, after 36.
   It is a hub neighbour with good link quality and simply never reports; if the driver's `configure` does not make it report either, that is the finding the Risks section plans for, recorded against the device rather than worked around.
