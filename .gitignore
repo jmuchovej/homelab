@@ -5,6 +5,8 @@ assets/li/
 _arxiv/
 _research/
 .envrc.local
+.claude/settings.local.json
+*.bak
 
 .decrypted~*.yaml
 *.agekey
