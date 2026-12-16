@@ -6,7 +6,7 @@ paths:
 
 # secrets/ — all sops material, one tree
 
-Every secret in the repo lives here and is reached through sops; nothing under `src/` holds encrypted material of its own (`tofu/secrets` is a symlink back to this directory).
+Every secret in the repo lives here and is reached through sops; no other tree holds encrypted material of its own (`tofu/secrets` is a symlink back to this directory).
 
 Layout: `hosts/<hostname>.sops.yaml` (per-host; `minimal.sops.yaml` for bootstrap), `users/<username>.sops.yaml` (per-user), domain files (`da.sops.yaml`, `en.sops.yaml`, `authentik.sops.yaml`, `secrets.sops.yaml`), plus repo-level material: `certificates/` (CA), `keys/` (public identities, tracked deliberately — see `.gitignore`), `topology.sops.yaml`, `syncthing.sops.yaml`.
 

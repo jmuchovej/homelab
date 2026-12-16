@@ -59,8 +59,7 @@ A rule without a link is invisible to Claude; a link without frontmatter loads i
 
 Every non-empty `AGENTS.md` has `paths:` frontmatter and a link in `.agents/rules/`.
 Link names carry a domain prefix — `nix-` for `modules`, `kubernetes-` for `kubernetes`, `tofu` for `tofu` — then the directory path joined with `-` (`modules/_lib` → `nix-lib.md`, `kubernetes/components/syncthing` → `kubernetes-syncthing.md`).
-Two empty husks are unlinked for now: `src/AGENTS.md` and `kubernetes/apps/kube-system/zfs-localpv/AGENTS.md`.
-Other `src/*` children (`bootstrap/`, `homelab/`, `vault/`) are a mixture of live tooling and unflagged dead code — do not assume either way without checking.
+One empty husk is unlinked for now: `kubernetes/apps/kube-system/zfs-localpv/AGENTS.md`.
 
 ### Comments vs rules (two-phase policy)
 

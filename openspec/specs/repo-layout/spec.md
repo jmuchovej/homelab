@@ -55,7 +55,7 @@ Data a tool reads SHALL be placed by the same rule as the tool: it SHALL live in
 No repository-root tree SHALL exist solely to hold material vendored for one phase's use.
 
 This requirement governs only tooling that is a target's normal management path.
-Trees that hold none — `docs/`, `assets/`, `mikrotik/` (topology diagrams and reference documents), `plans/`, `scripts/` (one-off migrations and operator checks), `skills/`, `claude-project/`, `src/`, `secrets/`, `openspec/` — are outside its scope and are governed by their own requirements or by none.
+Trees that hold none — `docs/`, `assets/`, `mikrotik/` (topology diagrams and reference documents), `plans/`, `scripts/` (one-off migrations and operator checks), `skills/`, `claude-project/`, `secrets/`, `openspec/` — are outside its scope and are governed by their own requirements or by none.
 A tool that becomes a target's normal management path SHALL move into that target's configuring tool tree rather than remaining an ad-hoc script.
 
 Because a purpose rule is weaker to verify than a path rule, the permitted OpenTofu root modules SHALL be enumerated rather than inferred: exactly one per phase, `tofu/` for the configuration phase and `bootstrap/` for the bootstrap phase.
@@ -100,20 +100,6 @@ A phase SHALL NOT hold more than one root module, so that `import`, `moved` and 
 
 - **WHEN** a tree that does not act on infrastructure is placed or moved
 - **THEN** this requirement imposes no constraint on it
-
-### Requirement: Python package is the sole occupant of `src/`
-
-The repository SHALL keep the `homelab` Python package at `src/homelab/` and SHALL NOT place any non-Python tree under `src/`.
-
-#### Scenario: uv build still finds the package
-
-- **WHEN** `uv sync` or `uv run homelab --help` is run
-- **THEN** the package resolves from `src/homelab` with no change to `pyproject.toml`
-
-#### Scenario: src contains only the package
-
-- **WHEN** the tree under `src/` is listed after the change
-- **THEN** it contains `homelab/` and nothing else
 
 ### Requirement: OpenTofu lives under `tofu/`
 

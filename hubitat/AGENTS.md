@@ -57,8 +57,7 @@ uv run --package hubitat python -m pytest hubitat/tests                 # tests
 The `just hubitat …` recipes are exactly these commands and carry no logic.
 
 - Dependencies live in `hubitat/pyproject.toml` (`httpx`, `typer`, `pydantic`; `pytest` in its `dev` group).
-  The root `pyproject.toml` names the member under `[tool.uv.workspace]` and nothing else; one `uv.lock` covers both.
-- **No coupling with `src/homelab/`** in either direction — no imports, no shared types, no entry in the root's `[project.scripts]` or dependency groups.
+  The root `pyproject.toml` is a virtual workspace root with no project of its own: it names the member under `[tool.uv.workspace]` and holds the shared dependency groups and ruff configuration; the one `uv.lock` sits beside it.
 - `cli.py` stays thin: it parses arguments, calls a module, prints, exits.
   Logic lives in `bundle.py`, `manifest.py`, `hub.py`, `push.py`, `bump.py`, and every piece that does not need a hub has a test.
 - Modules locate data through `hubitat.ROOT` / `LIBRARIES` / `DRIVERS`, read at call time (not imported as names) so the `tree` fixture can point them at a miniature tree.

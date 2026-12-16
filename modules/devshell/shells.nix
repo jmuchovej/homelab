@@ -89,7 +89,7 @@
           # Networking / WireGuard (wg-holonet key gen + diagnostics)
           wireguard-tools
 
-          # Python (homelab CLI + docs via `uv run`)
+          # Python (hubitat CLI via `uv run`)
           python313
           uv
           nodejs

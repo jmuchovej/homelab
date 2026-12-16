@@ -189,7 +189,6 @@ The repository SHALL carry the Aqara Cube T1 Pro driver as `hubitat/drivers/aqar
 
 `hubitat/` SHALL be a uv workspace member with its own `pyproject.toml` declaring its dependencies and no build system, listed in the root `pyproject.toml`'s `[tool.uv.workspace]`, sharing the root lockfile.
 The directory itself SHALL be the importable package (`hubitat/__init__.py`, `hubitat/__main__.py`), with its command-line entry point `python -m hubitat`, run from the repository root as `uv run --package hubitat -m hubitat <command>`.
-It SHALL NOT import from `src/homelab/` and `src/homelab/` SHALL NOT import from it, and the root `pyproject.toml` SHALL change only by the workspace stanza.
 Data directories under `hubitat/` (`libraries/`, `drivers/`, `bundles/`, `apps/`) SHALL be located relative to the package file, not the working directory.
 
 #### Scenario: Module runs from the repo root
@@ -200,12 +199,7 @@ Data directories under `hubitat/` (`libraries/`, `drivers/`, `bundles/`, `apps/`
 #### Scenario: Member is virtual and shares the lock
 
 - **WHEN** `hubitat/pyproject.toml` and the root `pyproject.toml` are read after `uv lock`
-- **THEN** the member has no `[build-system]`, the root names it under `[tool.uv.workspace].members`, there is exactly one `uv.lock` in the repository, and the root's `[project]` and `[dependency-groups]` are unchanged
-
-#### Scenario: No coupling to the homelab CLI
-
-- **WHEN** `rg -n 'from homelab|import homelab' hubitat/` and `rg -n 'hubitat' src/homelab/` are run
-- **THEN** both are empty
+- **THEN** the member has no `[build-system]`, the root names it under `[tool.uv.workspace].members`, and there is exactly one `uv.lock` in the repository
 
 #### Scenario: Works from another directory
 
