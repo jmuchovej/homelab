@@ -1,0 +1,18 @@
+{
+  "packageName": "BTF LED Strip Controller (LM052)",
+  "author": "John Muchovej",
+  "version": "0.1.0",
+  "minimumHEVersion": "2.3.6.0",
+  "dateReleased": "2026-12-15",
+  "releaseNotes": "On/off, level, colour, and real colour temperature (the white channels, not an RGB imitation) for the BTF LM052 (Tuya TS0505B, _TZB210_tmi0rihb); configure sets up attribute reporting (on/off, level, hue, saturation, colour X/Y, colour temperature) so state follows changes made elsewhere; colour mode follows each colour command and is read back from the device. Do-not-disturb is sent only when changed. The device has no power-restore setting on the standard clusters. Select the driver, Save Preferences once, press refresh, then configure.",
+  "documentationLink": "https://github.com/jmuchovej/homelab/blob/main/hubitat/README.md",
+  "drivers": [
+    {
+      "id": "30deecaf-5ab3-4480-9dab-35c1ea126a99",
+      "name": "BTF LED Strip Controller (LM052)",
+      "namespace": "rbn",
+      "location": "https://raw.githubusercontent.com/jmuchovej/homelab/main/hubitat/drivers/btf-lm052/btf-lm052.bundled.groovy",
+      "required": true
+    }
+  ]
+}
