@@ -45,7 +45,7 @@
           # depot in /nix/store (mkdir EACCES on first index, server exits).
           args = [
             "-e"
-            ''using LanguageServer, SymbolServer; runserver(stdin, stdout, LanguageServer.choose_env(), "", nothing, joinpath(homedir(), ".julia", "symbolstorev5"))''
+            ''using LanguageServer, SymbolServer; runserver(stdin, stdout, LanguageServer.choose_env(), nothing, joinpath(homedir(), ".julia", "symbolstorev5"))''
           ];
         };
 
@@ -56,6 +56,7 @@
       {
         home.packages = [ pkgs.julia-bin ];
         home.file.".julia/config/startup.jl".text = replaceString "# @@tool-envs@@" tool-table startup-jl;
+        home.sessionVariables.JULIA_PKG_USE_CLI_GIT = "true";
 
         programs.vscode = {
           profiles.default.extensions = with pkgs.open-vsx; [
@@ -79,8 +80,6 @@
               tab_size = 4;
               formatter = "language_server";
             };
-            # lsp.julia = julia-lsp.zed;
-            lsp.jetls = julia-lsp.zed;
           };
         };
 
