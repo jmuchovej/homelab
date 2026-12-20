@@ -10,7 +10,12 @@
     ];
 
     hm =
-      { lib, pkgs, ... }:
+      {
+        lib,
+        pkgs,
+        config,
+        ...
+      }:
       let
         inherit (lib)
           replaceString
@@ -49,6 +54,14 @@
           ];
         };
 
+        # JETLS is not in the General registry, so `withPackages` can't build it:
+        # activation installs it as a Pkg app at a pinned dated tag instead.
+        # Keep `jetls-rev` in step with the Zed extension's pin (JETLS_REVISION).
+        jetls-rev = "2026-12-16";
+        jetls-julia = pkgs.julia_112-bin; # JETLS needs Julia >= 1.12.2
+        jetls-bin = "${config.home.homeDirectory}/.julia/bin/jetls";
+        jetls-stamp = "${config.xdg.stateHome}/jetls/install-stamp";
+
         to-dict = ver: env: ''${"    "}v"${ver}" => "${env}",'';
         tool-table = concatStringsSep "\n" (mapAttrsToList to-dict tool-envs);
         startup-jl = builtins.readFile ./startup.jl;
@@ -83,8 +96,31 @@
           };
         };
 
+        # Reinstalls only when the pin or the Julia build changes. A failure warns
+        # instead of failing the switch and writes no stamp, so the next switch retries.
+        # `GIT_CONFIG_GLOBAL=/dev/null` drops the global `insteadOf` rules, so the
+        # clone is anonymous https and needs no ssh agent during activation.
+        home.activation.jetls = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+          want="${jetls-rev} ${jetls-julia}"
+          if [[ ! -x "${jetls-bin}" || "$(cat "${jetls-stamp}" 2>/dev/null)" != "$want" ]]; then
+            if run env JULIA_PKG_USE_CLI_GIT=true GIT_CONFIG_GLOBAL=/dev/null \
+                PATH="${pkgs.git}/bin:$PATH" \
+                ${jetls-julia}/bin/julia --startup-file=no --history-file=no \
+                -e 'using Pkg; Pkg.Apps.add(url="https://github.com/aviatesk/JETLS.jl", rev="${jetls-rev}")'; then
+              run mkdir -p "$(dirname "${jetls-stamp}")"
+              [[ -v DRY_RUN ]] || echo "$want" > "${jetls-stamp}"
+            else
+              warnEcho "JETLS ${jetls-rev} failed to install; the next switch retries."
+            fi
+          fi
+        '';
+
         programs.claude-code.lspServers = {
-          julia = julia-lsp.claude;
+          julia = {
+            command = jetls-bin;
+            args = [ "serve" ];
+            extensionToLanguage.".jl" = "julia";
+          };
         };
       };
   };
