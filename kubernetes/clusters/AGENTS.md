@@ -11,14 +11,19 @@ The NixOS `FluxInstance` (`modules/services/kubernetes/kubernetes.nix`) syncs `c
 ```
 <domain>/
   flux/
-    cluster-apps.ks.yaml    root Flux Kustomization (HelmRelease patch) → ../apps.
-                            The ONLY .yaml the sync applies; a kustomization.yaml
-                            here would shadow it and drop the patch.
+    cluster-apps.ks.yaml    root Flux Kustomization → ../apps.
+                            The sync applies EVERY .yaml under flux/, subdirectories
+                            included (there is no kustomization.yaml on purpose), so
+                            only complete Flux objects may live here — never a patch.
     age-key.pub             PUBLIC flux sops recipient (record; the live copy is
                             the .sops.yaml anchor). Staged until generated.
     cluster-config.ks.yaml  (create when enabling Flux sops) → ../config, with
                             decryption. See "Flux sops bootstrap".
   apps/kustomization.yaml   app selection: ../../../core + this cluster's apps
+  apps/patch-post-build.yaml  per-cluster substitutions + HelmRelease defaults,
+                            patched onto every child Flux Kustomization by
+                            apps/kustomization.yaml. Flux's own spec.patches takes
+                            only inline text, so the patch cannot be a file there.
   config/                   cluster-scoped in-cluster resources (RuntimeClasses,
                             NetworkPolicies) + <domain>.sops.yaml (Flux-decrypted
                             per-cluster secrets). Empty until "Flux sops bootstrap".

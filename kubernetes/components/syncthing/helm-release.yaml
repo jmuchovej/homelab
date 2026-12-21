@@ -75,7 +75,7 @@ spec:
     defaultPodOptions:
       # must be the node with impulse/ attached locally — the whole design
       # depends on /data being a local ZFS path and not the NFS re-export.
-      # Injected per cluster by clusters/<domain>/flux/cluster-apps.ks.yaml.
+      # Injected per cluster by clusters/<domain>/apps/patch-post-build.yaml.
       nodeSelector:
         kubernetes.io/hostname: ${ST_NODE}
       securityContext:

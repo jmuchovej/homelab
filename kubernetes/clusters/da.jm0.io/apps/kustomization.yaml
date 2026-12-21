@@ -57,3 +57,8 @@ resources:
   # games (da)
   - ../../../apps/games/namespace.yaml
   - ../../../apps/games/minecraft
+patches:
+  - path: patch-post-build.yaml
+    target:
+      group: kustomize.toolkit.fluxcd.io
+      kind: Kustomization

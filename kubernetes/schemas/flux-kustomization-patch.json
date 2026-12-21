@@ -1,0 +1,100 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Flux Kustomization patch",
+  "description": "A partial kustomize.toolkit.fluxcd.io/v1 Kustomization applied as a kustomize patch: the upstream spec with no field required.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata"],
+  "properties": {
+    "apiVersion": { "const": "kustomize.toolkit.fluxcd.io/v1" },
+    "kind": { "const": "Kustomization" },
+    "metadata": { "type": "object" },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "buildMetadata": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/buildMetadata"
+        },
+        "commonMetadata": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/commonMetadata"
+        },
+        "components": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/components"
+        },
+        "decryption": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/decryption"
+        },
+        "deletionPolicy": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/deletionPolicy"
+        },
+        "dependsOn": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/dependsOn"
+        },
+        "force": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/force"
+        },
+        "healthCheckExprs": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/healthCheckExprs"
+        },
+        "healthChecks": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/healthChecks"
+        },
+        "ignore": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/ignore"
+        },
+        "ignoreMissingComponents": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/ignoreMissingComponents"
+        },
+        "images": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/images"
+        },
+        "interval": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/interval"
+        },
+        "kubeConfig": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/kubeConfig"
+        },
+        "namePrefix": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/namePrefix"
+        },
+        "nameSuffix": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/nameSuffix"
+        },
+        "patches": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/patches"
+        },
+        "path": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/path"
+        },
+        "postBuild": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/postBuild"
+        },
+        "prune": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/prune"
+        },
+        "retryInterval": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/retryInterval"
+        },
+        "serviceAccountName": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/serviceAccountName"
+        },
+        "sourceRef": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/sourceRef"
+        },
+        "suspend": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/suspend"
+        },
+        "targetNamespace": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/targetNamespace"
+        },
+        "timeout": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/timeout"
+        },
+        "wait": {
+          "$ref": "https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json#/properties/spec/properties/wait"
+        }
+      }
+    }
+  }
+}

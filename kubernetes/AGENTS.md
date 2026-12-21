@@ -6,8 +6,9 @@ paths:
 # kubernetes — Flux-managed cluster manifests
 
 GitOps tree for the K3s clusters, one per cluster keyed by full domain (`clusters/da.jm0.io`, `clusters/en.jm0.io`).
-A NixOS-managed `FluxInstance` (`modules/services/kubernetes/kubernetes.nix`) syncs this repo per cluster — its sync path is `kubernetes/clusters/${host.dc-domain}/flux`, a dir holding **only** the root `cluster-apps.ks.yaml` (so Flux actually applies it — a `kustomization.yaml` beside it would shadow it and silently drop its HelmRelease patch).
-That root reconciles `clusters/<domain>/apps`, whose selection fans out to the shared `core/` bundle plus the cluster's own apps.
+A NixOS-managed `FluxInstance` (`modules/services/kubernetes/kubernetes.nix`) syncs this repo per cluster — its sync path is `kubernetes/clusters/${host.dc-domain}/flux`, a dir holding **only** root Flux Kustomizations (`cluster-apps.ks.yaml`, `cluster-config.ks.yaml`) and deliberately no `kustomization.yaml`.
+Flux therefore applies every `.yaml` in that tree, subdirectories included, so a patch or any other partial document placed there is applied as an object and fails the whole sync.
+`cluster-apps` reconciles `clusters/<domain>/apps`, whose selection fans out to the shared `core/` bundle plus the cluster's own apps.
 
 ## Documentation policy
 
@@ -41,7 +42,9 @@ Inline `# yaml-language-server: $schema=…` modelines (per **document**, right 
 
 Nothing else carries schema comments.
 (yls accepts both `# yaml-language-server: $schema=…` and the IntelliJ-style `# $schema: …`; an inline `$schema` PROPERTY also works but becomes part of the applied object — unresolved whether kustomize/SSA tolerate it, investigate before adopting.)
-Kustomize patch files (`patch-*.yaml`) are partial documents and get neither globs nor modelines.
+Kustomize patch files (`patch-*.yaml`) are partial documents, which the upstream schemas reject for their missing required fields, so they get neither globs nor modelines.
+The one exception is `clusters/<domain>/apps/patch-post-build.yaml`, globbed to the local `schemas/flux-kustomization-patch.json`: the upstream Flux `Kustomization` spec, referenced property by property, with nothing required.
+A `spec` field Flux adds later is flagged as unknown there until it gets its own line in that file.
 
 Adding a new content-named manifest type = one glob line in `.zed/settings.json` (which is also the single place to update when filenames change, e.g. a kebab-case rename).
 
@@ -50,9 +53,10 @@ Adding a new content-named manifest type = one glob line in `.zed/settings.json`
 ```
 clusters/<domain>/                  per-cluster root (dir name == host.dc-domain, e.g. da.jm0.io)
   flux/
-    cluster-apps.ks.yaml            root Flux Kustomization (HelmRelease patch); the ONLY file
-                                    in the FluxInstance sync dir; path → ../apps
+    cluster-apps.ks.yaml            root Flux Kustomization; path → ../apps
   apps/kustomization.yaml           selection: ../../../core + this cluster's app dirs
+  apps/patch-post-build.yaml        patched onto every child Flux Kustomization: per-cluster
+                                    substitutions + HelmRelease defaults
   config/                           cluster-scoped in-cluster resources (RuntimeClasses, etc.)
                                     + <domain>.sops.yaml — Flux-decrypted per-cluster secrets.
                                     Future: awaits a dedicated flux age key (NixOS-seeded).
@@ -83,7 +87,7 @@ components/                         reusable cross-app building blocks → compo
 - `interval: 1h`, `prune: true`, `sourceRef` = the `flux-system` GitRepository, `wait: true` unless there's a reason not to.
 - `targetNamespace` set on the ks — omit it only when the tree contains cluster-scoped or explicitly-namespaced resources (then say so; see `envoy-config` for the shape).
 - `dependsOn` encodes real ordering: CRD providers, `onepassword-connect` (namespace `external-secrets`) for anything with an `ExternalSecret`, and `envoy-config` (namespace `network`) for anything with an `HTTPRoute`.
-- Don't add `postBuild.substituteFrom` for domain vars — the per-cluster `cluster-apps.ks.yaml` patch injects `${DATACENTER}`/`${DC_DOMAIN}`/`${DOMAIN}`/`${ST_NODE}` into every child's `postBuild.substitute`.
+- Don't add `postBuild.substituteFrom` for domain vars — the per-cluster `apps/patch-post-build.yaml` injects `${DATACENTER}`/`${DC_DOMAIN}`/`${DOMAIN}`/`${ST_NODE}` into every child's `postBuild.substitute`.
   Apps set `postBuild.substitute` only for their own literals (component parameters).
 - **Node names are never written in the shared tree.**
   Pool paths (`warp/k8s/pvcs`, `impulse/syncthing`) are a portable convention and stay literal; the node that owns a pool is not, so it arrives as a per-cluster substitution or lives in `clusters/<domain>/config/`.
@@ -103,13 +107,14 @@ components/                         reusable cross-app building blocks → compo
 
 ## Inherited HelmRelease defaults
 
-`cluster-apps` patches every child Kustomization so its HelmReleases get `install.crds: CreateReplace`, `upgrade.crds: CreateReplace`, and `upgrade.remediation.retries: 2`.
+The per-cluster `apps/patch-post-build.yaml` patches every child Kustomization so its HelmReleases get `install.crds: CreateReplace`, `upgrade.crds: CreateReplace`, and `upgrade.remediation.retries: 2`.
 Do not repeat these in app HelmReleases.
 
 ## Substitution variables
 
 **Quote any substitute value or `${VAR}` scalar that could parse as a number.**
-Flux requires every `postBuild.substitute` value to be a _string_, and YAML types an unquoted scalar before Flux ever sees it — so `LAB_PREFIX: 10.32` is the float `10.32` and the whole `cluster-apps` patch fails its dry-run, blocking every child Kustomization at once.
+Flux requires every `postBuild.substitute` value to be a _string_, and YAML types an unquoted scalar before Flux ever sees it — so `LAB_PREFIX: 10.32` is the float `10.32`, every patched child fails the `cluster-apps` dry-run, and all of them are blocked at once.
+The schema glob on `patch-post-build.yaml` (see Schemas) types every substitute value as a string, so an editor flags the unquoted form.
 Three-or-more-octet values (`10.32.1.51`) are safe by accident; two-octet prefixes are not.
 On the consuming side the same rule applies after substitution: an undefined var turns `lbipam.cilium.io/ips: ${LB_PREFIX}.2` into `.2` → the float `0.2`, and `cidr: ${LB_POOL_CIDR}` into null.
 Quote both ends and the failure becomes a loud missing-variable error instead of a type error three files away.
@@ -120,7 +125,7 @@ So an app ks setting `DB_LB_IP: ${LB_PREFIX}.51` hands the component the literal
 Compose in the **manifest**, where every variable is in scope at once (`"${LB_PREFIX}.${DB_LB_OCTET}"`), and pass only the leaf part from the ks.
 A `substitute:` value must be a literal.
 
-`${DATACENTER}`, `${DC_DOMAIN}`, `${DOMAIN}` are injected into every app's `postBuild.substitute` by the **per-cluster** `clusters/<domain>/flux/cluster-apps.ks.yaml` patch — static, hand-written per cluster (the domain differs per cluster, so unlike a single-cluster repo it can't be hardcoded in the manifests).
+`${DATACENTER}`, `${DC_DOMAIN}`, `${DOMAIN}` are injected into every app's `postBuild.substitute` by the **per-cluster** `clusters/<domain>/apps/patch-post-build.yaml` — static, hand-written per cluster (the domain differs per cluster, so unlike a single-cluster repo it can't be hardcoded in the manifests).
 There is **no `cluster-settings` Secret and no NixOS seeding of it**; the values are plaintext identity, not secrets.
 Component parameters (`${APP}`, `${DB_SIZE}`, …) are per-app literals set in the attaching `ks.yaml` — see `components/AGENTS.md`.
 

@@ -1,0 +1,26 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: _
+spec:
+  postBuild:
+    substitute:
+      DATACENTER: da
+      DC_DOMAIN: waypoints.so
+      DOMAIN: waypoints.so
+  patches:
+    - target:
+        group: helm.toolkit.fluxcd.io
+        kind: HelmRelease
+      patch: |-
+        apiVersion: helm.toolkit.fluxcd.io/v2
+        kind: HelmRelease
+        metadata:
+          name: _
+        spec:
+          install:
+            crds: CreateReplace
+          upgrade:
+            crds: CreateReplace
+            remediation:
+              retries: 2
