@@ -17,10 +17,17 @@ pkgs.writeShellApplication {
     export DC_DOMAIN=dc.example.com
     export DOMAIN=example.com
     export ADMIN_CIDR=10.0.0.0/16
+    export LAB_CIDR=10.0.0.0/16
+    export LAB_GATEWAY=10.0.0.1
+    export LAB_PREFIX=10.0
+    export LB_POOL_CIDR=10.0.1.0/24
+    export LB_PREFIX=10.0.1
+    export AK_OUTPOST_PROXY=ak-outpost-proxy
     export APP=app
     export DB_SIZE=1Gi
     export HOST=10.0.0.1
     export DB_LB_IP=10.0.0.2
+    export DB_LB_OCTET=2
     export GH_OWNER=owner
     export GH_REPO=repo
     export RUNNER_MAX=1
@@ -30,6 +37,7 @@ pkgs.writeShellApplication {
     export ST_DB_SIZE=1Gi
     export ST_MEM_LIMIT=1Gi
     export ST_LB_IP=10.0.0.3
+    export ST_LB_OCTET=3
 
     cache="''${XDG_CACHE_HOME:-$HOME/.cache}/kubeconform"
     mkdir -p "$cache"
