@@ -89,6 +89,7 @@ in
       <rbn/services/kubernetes/client>
       <rbn/services/avahi>
       <rbn/services/ldap>
+      <rbn/services/opkssh>
       <rbn/services/zerotier>
 
       (den.aspects.facter ./facter.json)

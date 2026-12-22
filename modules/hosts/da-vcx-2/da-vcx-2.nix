@@ -37,6 +37,7 @@
       <rbn/services/nfs>
       <rbn/services/avahi>
       <rbn/services/ldap>
+      <rbn/services/opkssh>
     ];
 
     nixos = {

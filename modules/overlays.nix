@@ -7,6 +7,7 @@
 {
   flake.overlays = {
     rbn = import "${inputs.self}/packages/overlay.nix" { inherit inputs; };
+    opkssh = import ./_overlays/opkssh.nix { inherit inputs; };
   };
 
   den.default =

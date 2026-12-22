@@ -83,6 +83,7 @@ in
       <rbn/services/kubernetes>
       <rbn/services/kubernetes/server>
       <rbn/services/ldap>
+      <rbn/services/opkssh>
       <rbn/services/zerotier>
 
       (den.aspects.facter ./facter.json)

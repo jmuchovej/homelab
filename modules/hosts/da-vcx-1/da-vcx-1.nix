@@ -81,6 +81,7 @@
       <rbn/services/kubernetes/nvidia>
       <rbn/services/avahi>
       <rbn/services/ldap>
+      <rbn/services/opkssh>
       <rbn/services/zerotier>
 
       (den.aspects.facter ./facter.json)
