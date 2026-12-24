@@ -186,6 +186,7 @@ in
     provides.da-n1x = {
       includes = [
         <rbn/programs/terminal/k9s>
+        <rbn/programs/terminal/opkssh>
         <rbn/programs/media/ferium>
         <rbn/programs/desktop/openconnect>
       ];
