@@ -23,6 +23,34 @@ locals {
       }
       redirect_uris = []
     }
+    # Signs directory users in to hosts over SSH. The slug fixes the issuer the
+    # hosts trust (`…/application/o/opkssh-oauth/`): renaming this breaks them.
+    opkssh = {
+      name        = "opkssh"
+      site        = "da"
+      group       = "Compute"
+      type        = "oauth"
+      client_type = "public"
+      sub_mode    = "user_username"
+      icon        = "di:terminal"
+      access      = ["compute", "compute-managers"]
+      skip_paths  = null
+      basic_auth = {
+        enabled  = false
+        username = "username"
+        password = "password"
+      }
+      url = {
+        int = ""
+        # authentik's marker for "no tile": there is nothing to open in a browser.
+        ext = "blank://blank"
+      }
+      redirect_uris = [
+        "http://localhost:3000/login-callback",
+        "http://localhost:10001/login-callback",
+        "http://localhost:11110/login-callback",
+      ]
+    }
     relay01 = {
       name       = "Router: Relay01"
       site       = "da"
@@ -113,6 +141,7 @@ module "authentik-app" {
   group           = each.value.group
   type            = each.value.type
   client_type     = try(each.value.client_type, "confidential")
+  sub_mode        = try(each.value.sub_mode, "hashed_user_id")
   icon            = each.value.icon
   internal        = each.value.url.int
   external        = each.value.url.ext
