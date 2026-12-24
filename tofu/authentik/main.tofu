@@ -21,6 +21,10 @@ data "sops_file" "users" {
   source_file = "${path.root}/secrets/users.sops.yaml"
 }
 
+data "sops_file" "authentik" {
+  source_file = "${path.root}/secrets/authentik.sops.yaml"
+}
+
 variable "domain" {
   type = object({
     root = string

@@ -4,7 +4,11 @@ locals {
   # sat on da's outpost would be proxied by a pod that cannot route to it.
   outpost-types = ["proxy", "ldap", "radius"]
 
-  outpost-sites = toset([for name, app in local.apps : app.site])
+  # A frozen app may name several `sites`: its one provider is then served by
+  # an outpost in each. Discovered apps never carry it and stay at `site`.
+  app-sites = { for name, app in local.apps : name => try(app.sites, [app.site]) }
+
+  outpost-sites = toset(flatten(values(local.app-sites)))
 
   outposts = {
     for pair in setproduct(local.outpost-sites, local.outpost-types) :
@@ -14,7 +18,7 @@ locals {
       providers = [
         for name, app in module.authentik-app :
         app.provider_id
-        if local.apps[name].type == pair[1] && local.apps[name].site == pair[0]
+        if local.apps[name].type == pair[1] && contains(local.app-sites[name], pair[0])
       ]
     }
   }

@@ -125,6 +125,17 @@ Everything cross-site is addressed over **ZeroTier**, the only link between the 
   It surfaces in the plan as a replace, and its sops keys must move with it.
 - **Outposts are per site AND type**, each bound to that site's service connection — `local` for da, a remote kubeconfig elsewhere.
   A provider on the wrong site's outpost is proxied by a pod that cannot route to it.
+- **One provider may be served at several sites.**
+  A frozen app can list `sites`, and its single provider is then attached to an outpost of its type in each one.
+  That is how the `compute` directory keeps one base DN and one uid space while every host reads it from inside its own site.
+  Only frozen entries can carry `sites`: the `discovered-apps` variable's type drops any attribute it does not name, and a discovered app at two sites is two applications by design.
+- **The directory (`compute`, LDAP) is bound by one account and by no person.**
+  `ldap-compute` holds `search_full_directory` on the provider; without it a bind sees only its own entry and hosts enumerate a single user.
+  It is the only identity bound to the application, so nobody else can bind, and listing a user needs no access to the application.
+  Its token's key is never read back into state; after the first apply it is copied by hand from authentik into the hosts' `ldap` sops secret.
+- **The directory's certificate is a leaf from the repo's root CA** for `ldap.holonet.<root>` (`certs.ldap.*` in `secrets/authentik.sops.yaml`).
+  Hosts trust that root alone for the directory, so a publicly issued certificate there breaks every host's lookups.
+  The LDAPS-only Service in front of the outpost belongs to the kubernetes tree, so no outpost Service key or JSON patch is set here.
 - Renaming an app's key or slug needs a `moved` block (`ak.moved.tofu`), or tofu destroys and recreates the application, discarding its provider and every consent bound to it.
 - **`authentik_group.roles` cannot be kept quiet by sorting.** The provider declares it `list(string)`, so tofu compares it positionally, while authentik returns the roles in the order the memberships were created — an order no attribute of the role reproduces, so neither `sort()` on PKs nor ordering by name converges.
   There is no config-level fix: the association exists only on `authentik_group`, there is no per-binding resource, and neither the `authentik_group` nor `authentik_groups` data source exposes `roles`, so the current order cannot even be read back.

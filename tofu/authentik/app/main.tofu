@@ -20,15 +20,16 @@ data "sops_file" "authentik" {
 }
 
 resource "authentik_provider_ldap" "provider" {
-  count       = var.type == "ldap" ? 1 : 0
-  name        = "tf-${local.slug}-ldap"
-  base_dn     = "dc=${local.slug}"
-  bind_flow   = var.flows.ldap.bind
-  unbind_flow = var.flows.ldap.unbind
-  # https://docs.goauthentik.io/add-secure-apps/providers/ldap/#searching--search-modes
-  # search_group = var.access_group[0]
-  search_mode = "direct"
-  bind_mode   = "direct"
+  count           = var.type == "ldap" ? 1 : 0
+  name            = "tf-${local.slug}-ldap"
+  base_dn         = "dc=${local.slug}"
+  bind_flow       = var.flows.ldap.bind
+  unbind_flow     = var.flows.ldap.unbind
+  certificate     = var.certificate
+  tls_server_name = var.tls_server_name
+  search_mode     = "cached"
+  bind_mode       = "direct"
+  mfa_support     = false
 }
 
 resource "authentik_provider_proxy" "provider" {

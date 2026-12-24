@@ -118,6 +118,18 @@ variable "sub_mode" {
   default = "hashed_user_id"
 }
 
+variable "certificate" {
+  description = "Certificate key pair the LDAP provider presents on 636. Only consulted when `type == \"ldap\"`."
+  type        = string
+  default     = null
+}
+
+variable "tls_server_name" {
+  description = "Server name the LDAP provider's certificate is served for. Only consulted when `type == \"ldap\"`."
+  type        = string
+  default     = null
+}
+
 variable "launch_url" {
   type    = string
   default = null

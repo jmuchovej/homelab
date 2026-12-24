@@ -4,6 +4,30 @@ locals {
   apps = merge(local.frozen-apps, var.discovered-apps)
 
   frozen-apps = {
+    # The directory hosts resolve identities from. Its name fixes the base DN
+    # (`dc=compute`) that every host and every existing DN is written against.
+    compute = {
+      name  = "Compute"
+      site  = "da"
+      sites = ["da", "en"]
+      group = "Compute"
+      type  = "ldap"
+      icon  = "di:openldap"
+      # Deliberately empty: the search account is the only identity that binds,
+      # and it is bound to the application in directory.ldap-search.tofu.
+      access     = []
+      skip_paths = null
+      basic_auth = {
+        enabled  = false
+        username = "username"
+        password = "password"
+      }
+      url = {
+        int = ""
+        ext = "blank://blank"
+      }
+      redirect_uris = []
+    }
     openbao = {
       name       = "OpenBao"
       site       = "da"
@@ -153,6 +177,9 @@ module "authentik-app" {
   basic_auth    = each.value.basic_auth
   redirect_uris = each.value.redirect_uris
   signing_key   = authentik_certificate_key_pair.wildcard.id
+
+  certificate     = each.value.type == "ldap" ? authentik_certificate_key_pair.ldap.id : null
+  tls_server_name = each.value.type == "ldap" ? local.ldap-server-name : null
 
   flows = {
     ldap = {

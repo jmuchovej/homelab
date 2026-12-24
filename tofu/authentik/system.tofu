@@ -51,3 +51,14 @@ resource "authentik_certificate_key_pair" "wildcard" {
   certificate_data = data.sops_file.da.data["certs.lab.crt"]
   key_data         = data.sops_file.da.data["certs.lab.key"]
 }
+
+locals {
+  # Hosts pin this name in /etc/hosts and verify the certificate against it.
+  ldap-server-name = "ldap.${var.domain.holo}"
+}
+
+resource "authentik_certificate_key_pair" "ldap" {
+  name             = "Directory certificate for ${local.ldap-server-name}"
+  certificate_data = data.sops_file.authentik.data["certs.ldap.crt"]
+  key_data         = data.sops_file.authentik.data["certs.ldap.key"]
+}
