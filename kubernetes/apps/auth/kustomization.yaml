@@ -6,3 +6,4 @@ resources:
   - ./namespace.yaml
   - ./authentik/authentik-db.ks.yaml
   - ./authentik/authentik.ks.yaml
+  - ./ldap/ldap.ks.yaml

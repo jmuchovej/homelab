@@ -4,3 +4,4 @@ kind: Kustomization
 namespace: auth
 resources:
   - ./authentik.ks.yaml
+  - ../ldap/ldap.ks.yaml

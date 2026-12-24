@@ -154,6 +154,11 @@ The one secret NixOS seeds out-of-band from sops is the Flux **sops-age** key; w
   An in-cluster consumer of a LAN device reaches it through the device's selectorless Service as `<svc>.<ns>.svc` (Home Assistant → `http://hubitat.home-automation.svc`).
   Stop at `.svc`: a device may treat a `.local` Host specially (the Hubitat hub 302s any `.local` Host to its IP), which rules out `.svc.cluster.local`.
 - TLS terminates at the gateway with a wildcard Let's Encrypt cert (`cert-manager`, DNS-01 via Cloudflare) — apps do not manage certificates.
+- The directory endpoint (`apps/auth/ldap`) is a Service this tree owns, not the LDAP outpost's own.
+  authentik's outpost controller writes a Service carrying 389, 636, and the metrics port and reconciles it back on drift, so that one cannot be cut down to LDAPS alone.
+  `ldap` selects the same pods by `goauthentik.io/outpost-type` and exposes only 636, at `${LB_PREFIX}.3`.
+  Every site that runs an LDAP outpost lists it (da through `apps/auth`, en through `apps/auth/remote-cluster`); until tofu deploys that outpost it has no endpoints.
+  The outpost terminates TLS itself with a certificate from the repo's root CA, not the gateway's.
 
 ## Network policies
 

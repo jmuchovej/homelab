@@ -1,0 +1,17 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ldap
+  annotations:
+    # must track topology.toml `networks.<site>.k8s.ldap`: hosts pin that address
+    lbipam.cilium.io/ips: "${LB_PREFIX}.3"
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/managed-by: goauthentik.io
+    goauthentik.io/outpost-type: ldap
+  ports:
+    - name: ldaps
+      port: 636
+      targetPort: ldaps
