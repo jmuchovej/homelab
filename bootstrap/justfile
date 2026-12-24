@@ -6,11 +6,14 @@ mod k8s "kubernetes/justfile"
 mod talos "talos/justfile"
 mod cf "cloudflare/justfile"
 
+root := parent_directory(source_directory())
+
 [private]
 [script]
 via-tofu cmd *ARGS:
     export SECRETSPEC_REASON="tofu-bootstrap: {{ cmd }}"
-    secretspec run --profile default -- tofu {{ cmd }} {{ ARGS }}
+    # Keep the scope: without it every tofu run is handed the root CA key too.
+    secretspec run --profile default --scope tofu -- tofu {{ cmd }} {{ ARGS }}
 
 tofu *ARGS:
     @just --justfile {{ source_file() }} via-tofu {{ ARGS }}
@@ -23,3 +26,33 @@ plan *ARGS:
 
 init *ARGS:
     @just --justfile {{ source_file() }} via-tofu init {{ ARGS }}
+
+# issue a server certificate for one DNS name from the root CA; prints the directory holding <name>.key and <name>.crt
+[script("nu")]
+mint-leaf name:
+    let ca = "{{ root }}/secrets/certificates/root.crt"
+    let out = (mktemp --directory)
+    let stem = ($out | path join "{{ name }}")
+
+    [
+      "basicConstraints = critical, CA:FALSE"
+      "keyUsage = critical, digitalSignature, keyEncipherment"
+      "extendedKeyUsage = serverAuth"
+      "subjectAltName = DNS:{{ name }}"
+    ] | str join "\n" | save $"($stem).ext"
+
+    (openssl req -new -newkey rsa:2048 -nodes
+      -keyout $"($stem).key" -out $"($stem).csr"
+      -subj "/C=US/ST=Homelab/L=Homelab/O=Rebellion Homelab/CN={{ name }}")
+    chmod 600 $"($stem).key"
+
+    # The serial file is pinned beside the output: by default openssl writes it next to the CA certificate, inside the repo.
+    with-env { SECRETSPEC_REASON: "sign a leaf certificate for {{ name }} with the root CA" } {
+      (secretspec run --scope pki -- sh -c
+        'openssl x509 -req -in "$1.csr" -CA "$2" -CAkey "$ROOT_CA_KEY" -CAserial "$1.srl" -CAcreateserial -days 825 -sha256 -extfile "$1.ext" -out "$1.crt"'
+        sh $stem $ca)
+    }
+
+    openssl verify -CAfile $ca $"($stem).crt"
+    openssl x509 -in $"($stem).crt" -noout -subject -issuer -enddate
+    print $out
