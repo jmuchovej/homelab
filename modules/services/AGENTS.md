@@ -37,6 +37,9 @@ SSH is the only surface on which a directory user can authenticate; console logi
   It allows a login only when the token's issuer and audience are this deployment's, the requested account equals the token's `sub`, that account is not declared in `users.users` and has a uid of at least 1000, and the token carries one of the host's groups.
   opkssh ORs every policy source, so `services.opkssh.authorizations` stays empty: an `auth_id` line matching a group would let any member assume any account.
   A user's own `~/.opk/auth_id` is read through `sudo -n opkssh readhome`, which fails here twice over: sshd's `PATH` holds no `sudo`, and the verify account has no escalation rule; never give it one.
+- **The login hosts read no key from a home directory.**
+  sshd tries the authorized-keys files before it runs `opkssh verify`, so a key in `~/.ssh/authorized_keys` would be accepted with no authentik sign-in, no second factor, and no check of the token's groups.
+  `authorizedKeysInHomedir = false` leaves only `/etc/ssh/authorized_keys.d/%u`, which Nix alone writes; that same ordering is why `lab`'s declared key is accepted without opkssh ever starting.
 - **opkssh is wrapped to put `stat` on its `PATH`.**
   It checks the owner of `/etc/opk/config.yml` and of every plugin file by running `stat`, and sshd starts `AuthorizedKeysCommand` with a fixed `PATH` that holds none on NixOS.
   Unwrapped, the config (and with it the key cache) is ignored and every plugin is refused, which denies every directory user with nothing but a line in `/var/log/opkssh.log`.

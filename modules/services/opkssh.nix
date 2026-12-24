@@ -47,6 +47,9 @@ let
         };
       };
 
+      # sshd tries key files before `opkssh verify`: a home-directory key would skip authentik.
+      services.openssh.authorizedKeysInHomedir = false;
+
       system.build.opkssh-policy = policy;
 
       environment.etc = {
@@ -131,6 +134,7 @@ in
         );
         authorizations = igloo.services.opkssh.authorizations;
         command = igloo.services.openssh.authorizedKeysCommand;
+        home-keys = igloo.services.openssh.authorizedKeysInHomedir;
         cache = igloo.environment.etc."opk/config.yml".text;
         policy-names-groups = lib.hasInfix ''["a","b"]'' policy;
         policy-refuses-local = lib.hasInfix "keeper" policy;
@@ -145,6 +149,7 @@ in
         providers = [ "https://id.example.org/application/o/opkssh-oauth/ opkssh 24h" ];
         authorizations = [ ];
         command = "/run/wrappers/bin/opkssh verify %u %k %t";
+        home-keys = false;
         cache = ''
           cache:
             base_dir: /var/cache/opkssh
