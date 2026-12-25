@@ -8,6 +8,8 @@
 # provider hands back a null `data` — so without this postcondition the error
 # surfaces much later as "attempt to index null value" in the kubeconfig.
 data "kubernetes_secret_v1" "authentik-remote-en" {
+  count = contains(local.ak-offline-sites, "en") ? 0 : 1
+
   provider = kubernetes.en
 
   metadata {
@@ -40,8 +42,10 @@ locals {
   # The kubernetes provider hands back `data` already base64-DECODED, but a
   # kubeconfig wants the CA re-encoded.
   ak-remote-secrets = {
-    en = data.kubernetes_secret_v1.authentik-remote-en.data
+    en = one(data.kubernetes_secret_v1.authentik-remote-en[*].data)
   }
+
+  ak-offline-remote-clusters = setintersection(keys(local.ak-remote-clusters), local.ak-offline-sites)
 
   ak-remote-kubeconfigs = {
     for site, server in local.ak-remote-clusters : site => jsonencode({
@@ -63,6 +67,6 @@ locals {
         name    = site
         context = { cluster = site, user = "authentik" }
       }]
-    })
+    }) if !contains(local.ak-offline-sites, site)
   }
 }

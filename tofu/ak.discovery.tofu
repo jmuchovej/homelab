@@ -42,6 +42,8 @@ data "kubernetes_resources" "namespaces-da" {
 }
 
 data "kubernetes_resources" "namespaces-en" {
+  count = contains(local.ak-offline-sites, "en") ? 0 : 1
+
   provider    = kubernetes.en
   api_version = "v1"
   kind        = "Namespace"
@@ -63,7 +65,7 @@ data "kubernetes_resources" "authentik-apps-da" {
 data "kubernetes_resources" "authentik-apps-en" {
   provider = kubernetes.en
   for_each = toset([
-    for ns in data.kubernetes_resources.namespaces-en.objects : ns.metadata.name
+    for ns in flatten(data.kubernetes_resources.namespaces-en[*].objects) : ns.metadata.name
   ])
 
   api_version    = "gateway.networking.k8s.io/v1"
@@ -72,8 +74,17 @@ data "kubernetes_resources" "authentik-apps-en" {
   label_selector = "${local.ak-ann}/enabled=true"
 }
 
+check "ak-offline-sites" {
+  assert {
+    condition     = length(local.ak-offline-sites) == 0
+    error_message = "Offline: ${join(", ", local.ak-offline-sites)}. Their authentik apps come from the snapshot in ak.offline.auto.tfvars.json, not from the cluster; delete that file once the site is reachable."
+  }
+}
+
 locals {
-  ak-routes-by-site = {
+  ak-offline-sites = toset(keys(var.ak-offline-routes))
+
+  ak-live-routes = {
     da = flatten([
       for d in values(data.kubernetes_resources.authentik-apps-da) : d.objects
     ])
@@ -81,6 +92,26 @@ locals {
       for d in values(data.kubernetes_resources.authentik-apps-en) : d.objects
     ])
   }
+
+  # Live routes are cut down to the shape of `var.ak-offline-routes`, which
+  # replaces an offline site's (empty) live list. A field read below but not
+  # copied here is missing for every site, offline or not.
+  ak-routes-by-site = merge(
+    {
+      for site, routes in local.ak-live-routes : site => [
+        for r in routes : {
+          metadata = {
+            name        = r.metadata.name
+            annotations = r.metadata.annotations
+          }
+          spec = {
+            hostnames = r.spec.hostnames
+          }
+        }
+      ]
+    },
+    var.ak-offline-routes,
+  )
 
   # Which sites each route appears at. A route at two DCs serves two
   # hostnames, so it is two apps and both need the site in their key and slug

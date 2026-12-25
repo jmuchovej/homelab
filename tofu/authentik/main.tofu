@@ -65,6 +65,12 @@ variable "remote-cluster-kubeconfigs" {
   EOT
 }
 
+variable "offline-remote-clusters" {
+  type        = set(string)
+  description = "Members of `remote-clusters` whose API is unreachable: their service connection keeps the kubeconfig authentik already holds."
+  default     = []
+}
+
 variable "discovered-apps" {
   # This type is a FILTER, not just a check: tofu coerces the incoming value
   # to it and silently drops any attribute missing here. An attribute added in

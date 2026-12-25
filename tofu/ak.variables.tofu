@@ -1,3 +1,17 @@
+variable "ak-offline-routes" {
+  type = map(list(object({
+    metadata = object({
+      name        = string
+      annotations = map(string)
+    })
+    spec = object({
+      hostnames = list(string)
+    })
+  })))
+  description = "Last-read authentik HTTPRoutes per site whose Kubernetes API is unreachable, written by `just tofu::ak-offline <site>`. A site listed here is not queried."
+  default     = {}
+}
+
 # Populated by `just authentik discover-all`, which writes the auto-loaded
 # `authentik.auto.tfvars.json`. Re-run after Authentik upgrades. Each recipe
 # in authentik.just documents the key format of the map it produces.

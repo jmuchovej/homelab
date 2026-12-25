@@ -39,11 +39,22 @@ resource "authentik_service_connection_kubernetes" "local" {
 # then authenticates against an outpost deployed INTO that site, rather than
 # needing an authentik of its own — which would mean a second database, and
 # so a second signing keypair.
+data "authentik_service_connection_kubernetes" "offline" {
+  for_each = var.offline-remote-clusters
+
+  # must match the `name` of the `remote` connection below
+  name = "${each.value}-cluster"
+}
+
 resource "authentik_service_connection_kubernetes" "remote" {
   for_each = var.remote-clusters
 
-  name       = "${each.value}-cluster"
-  kubeconfig = var.remote-cluster-kubeconfigs[each.value]
+  name = "${each.value}-cluster"
+  kubeconfig = (
+    contains(var.offline-remote-clusters, each.value)
+    ? data.authentik_service_connection_kubernetes.offline[each.value].kubeconfig
+    : var.remote-cluster-kubeconfigs[each.value]
+  )
 }
 
 resource "authentik_outpost" "site" {

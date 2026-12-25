@@ -123,6 +123,12 @@ Everything cross-site is addressed over **ZeroTier**, the only link between the 
 - That split is **derived from where routes are actually discovered**, not declared, so it cannot drift from reality.
   The cost: selecting an existing app into a second cluster renames the first one's slug.
   It surfaces in the plan as a replace, and its sops keys must move with it.
+- **A site whose Kubernetes API is down is marked offline, not excluded.**
+  `-exclude` on its data sources drops every app, provider, and outpost at every site, because all of them are built from the merged discovery; dropping the site from discovery instead would destroy its apps and rename the other site's site-suffixed ones.
+  `just tofu::ak-offline <site>` writes the routes last read there, taken from state, to the git-ignored `ak.offline.auto.tfvars.json`; while the file exists the site is not queried, its apps come from that snapshot, and its service connection keeps the kubeconfig authentik already holds, read back through the provider's data source.
+  Every plan then carries a failed `ak-offline-sites` check as a reminder, and deleting the file puts the site back online.
+  Take the snapshot before the first apply made while offline: that apply drops the site's routes from state, and the recipe refuses to write an empty snapshot.
+  Routes added at the site after the snapshot stay unknown until it is back.
 - **Outposts are per site AND type**, each bound to that site's service connection — `local` for da, a remote kubeconfig elsewhere.
   A provider on the wrong site's outpost is proxied by a pod that cannot route to it.
 - **One provider may be served at several sites.**

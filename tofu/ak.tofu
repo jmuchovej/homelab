@@ -16,6 +16,7 @@ module "authentik" {
   discovered-apps            = local.ak-discovered-apps
   remote-clusters            = keys(local.ak-remote-clusters)
   remote-cluster-kubeconfigs = local.ak-remote-kubeconfigs
+  offline-remote-clusters    = local.ak-offline-remote-clusters
 }
 
 import {

@@ -62,6 +62,30 @@ state *ARGS:
     @just via-secretspec "interact with homelab infrastructure state" \
       "{{ just }} _tofu state {{ ARGS }}"
 
+[doc("mark a site offline: write its last-read authentik routes from state to ak.offline.auto.tfvars.json (delete that file once the site is back)")]
+[script]
+ak-offline site:
+    snapshot="$(just via-secretspec "snapshot the authentik routes last read at {{ site }} from OpenTofu state" "{{ just }} _tofu state pull" | yq -p json -o json '
+      {"ak-offline-routes": {"{{ site }}": [
+        .resources[]
+        | select(.mode == "data" and .type == "kubernetes_resources" and .name == "authentik-apps-{{ site }}")
+        | .instances[].attributes.objects.value[]?
+        | {
+            "metadata": {
+              "name": .metadata.name,
+              "annotations": (.metadata.annotations | with_entries(select(.key | test("^authentik.rbn/"))))
+            },
+            "spec": {"hostnames": .spec.hostnames}
+          }
+      ]}}')"
+    # An apply while offline drops the site's routes from state, so a second
+    # run finds none: writing that would plan every app at the site for destroy.
+    if [ "$(printf '%s' "${snapshot}" | yq -p json '.ak-offline-routes["{{ site }}"] | length')" -eq 0 ]; then
+      echo "no authentik routes for {{ site }} in state; ak.offline.auto.tfvars.json left as it was" >&2
+      exit 1
+    fi
+    printf '%s\n' "${snapshot}" > ak.offline.auto.tfvars.json
+
 [doc("copy the live state object to a dated key under the snapshot prefix")]
 state-snapshot:
     @secretspec run --scope tofu --reason "snapshot OpenTofu state within R2" -- \
