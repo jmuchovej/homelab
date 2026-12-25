@@ -293,7 +293,11 @@
       "required": ["lb-pool", "vip"],
       "properties": {
         "lb-pool": { "$ref": "#/definitions/cidr" },
-        "vip": { "$ref": "#/definitions/ipv4" }
+        "vip": { "$ref": "#/definitions/ipv4" },
+        "ldap": {
+          "description": "Address inside `lb-pool` where this site serves the directory over LDAPS.",
+          "$ref": "#/definitions/ipv4"
+        }
       }
     },
     "site-network": {
